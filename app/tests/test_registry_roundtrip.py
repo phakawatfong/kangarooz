@@ -8,11 +8,11 @@ from confluent_kafka.schema_registry import Schema
 from confluent_kafka.schema_registry.avro import AvroDeserializer, AvroSerializer
 from confluent_kafka.serialization import MessageField, SerializationContext
 
-from contract.avro_codec import TRADE_SCHEMA, schema_text
-from contract.kafka import TRADES_TOPIC, value_subject
-from fx_producer.adapters.kafka_sink import SERIALIZER_CONF
-from fx_producer.config import SimConfig
-from fx_producer.simulation.market import MarketSimulator
+from contracts.message_format import TRADE_SCHEMA, schema_text
+from contracts.topics import TRADES_TOPIC, value_subject
+from services.trade_simulator.kafka_sink import SERIALIZER_CONF
+from services.trade_simulator.config import SimConfig
+from services.trade_simulator.market import MarketSimulator
 
 mock = pytest.importorskip("confluent_kafka.schema_registry._sync.mock_schema_registry_client")
 

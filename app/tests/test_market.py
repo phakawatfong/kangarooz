@@ -4,9 +4,9 @@ import random
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from fx_producer.config import PAIRS, SimConfig
-from fx_producer.simulation.market import MarketSimulator
-from fx_producer.domain import SCALE, Trade, to_decimal
+from services.trade_simulator.config import PAIRS, SimConfig
+from services.trade_simulator.market import MarketSimulator
+from services.trade_simulator.trade import SCALE, Trade, to_decimal
 
 NOW = datetime(2026, 10, 14, 9, 0, tzinfo=timezone.utc)
 

@@ -3,8 +3,8 @@
 import logging
 import os
 
-# "__main__" is the module started with `python -m`, e.g. lakehouse.stream.
-PROJECT_LOGGERS = ("__main__", "contract", "detector", "fx_producer", "lakehouse")
+# "__main__" is the module started with `python -m`, e.g. services.lake_ingest.main.
+PROJECT_LOGGERS = ("__main__", "connections", "contracts", "services", "tools")
 
 
 def setup_logging() -> None:

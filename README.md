@@ -78,7 +78,7 @@ F1_LAKE_CATALOG="postgres:host=localhost port=15432 dbname=ducklake user=f1 pass
 docker-compose.yml        Redpanda (Kafka API + Schema Registry) + Console + topic init, Postgres, Garage
 garage.toml               Garage single-node config (secrets come from .env)
 schemas/                  Avro contracts (source of truth): fx_trade, anomaly_episode
-app/                      Python (uv) — contract (shared), fx_producer (Phase 1), lakehouse (Phase 2) + tests
+app/                      Python (uv) — one folder per service, plus contracts, connections and tools (see app/README.md)
 docs/design/              Design docs, one per phase
 docs/adr/                 Architecture Decision Records
 ```

@@ -5,11 +5,11 @@ from decimal import Decimal
 
 import pytest
 
-from contract.avro_codec import ALERT_SCHEMA, REGISTRY_HEADER_BYTES, TRADE_SCHEMA, decode, encode, registry_header
-from detector.grade import grade
-from detector.rules import account_burst, decode_trades, fat_finger, to_kafka
-from fx_producer.domain import Trade
-from lakehouse.stream import spark_session
+from contracts.message_format import ALERT_SCHEMA, REGISTRY_HEADER_BYTES, TRADE_SCHEMA, decode, encode, registry_header
+from tools.grade_alerts import grade
+from services.alert_detector.rules import account_burst, decode_trades, fat_finger, to_kafka
+from services.trade_simulator.trade import Trade
+from connections.stream_engine import spark_session
 
 TRADE_ID, ALERT_ID = 7, 9
 NOW = datetime(2026, 10, 27, 9, 0, 0, tzinfo=timezone.utc)

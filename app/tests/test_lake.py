@@ -7,11 +7,13 @@ from pathlib import Path
 import pyarrow as pa
 import pytest
 
-from contract.avro_codec import TRADE_SCHEMA, encode, registry_header
-from fx_producer.domain import Trade
-from lakehouse import compact, lake
-from lakehouse.config import LakeConfig
-from lakehouse.lake import connect, create_tables, decode_batch, write_batch
+from contracts.message_format import TRADE_SCHEMA, encode, registry_header
+from services.trade_simulator.trade import Trade
+from connections.lake import LakeConfig, connect
+from services.lake_ingest import land_batch
+from services.lake_ingest.decode_trades import decode_batch
+from services.lake_ingest.land_batch import create_tables, write_batch
+from tools import compact_lake as compact
 
 SCHEMA_ID = 7
 NOW = datetime(2026, 10, 17, 9, 0, tzinfo=timezone.utc)
@@ -77,7 +79,7 @@ def test_batches_land_once_and_silver_dedupes(tmp_path):
 
 def test_failed_batch_leaves_nothing_behind(tmp_path, monkeypatch):
     db = _lake(tmp_path)
-    monkeypatch.setattr(lake, "SILVER_INSERT", "INSERT INTO lake.silver_fx_trade SELECT 1")
+    monkeypatch.setattr(land_batch, "INSERT_SILVER", "INSERT INTO lake.silver_fx_trade SELECT 1")
     with pytest.raises(Exception):
         write_batch(db, 0, decode_batch(_kafka([_trade(1)]), SCHEMA_ID))
     assert _counts(db) == (0, 0, 0)

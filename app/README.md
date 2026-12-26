@@ -1,21 +1,28 @@
-# f1-project (Python)
+# The code (Python + SQL)
 
-Prefer `make` from the repo root (see the root `README.md`). Run directly from this folder with the root `.env`:
+Each folder in `services/` is one running process. To follow one, start at its `main.py`. Run everything with `make` from the repo root.
 
-```bash
-uv sync                                                      # install deps
-uv run pytest                                                # unit tests (no broker needed)
-uv run --env-file ../.env python -m fx_producer.register_schemas
-uv run --env-file ../.env python -m fx_producer.produce --rate 500 --duration 60
-uv run --env-file ../.env python -m lakehouse.stream
-F1_LOG_LEVEL=DEBUG uv run --env-file ../.env python -m lakehouse.stream   # with debug lines
-```
-
-| Package | What it is |
+| Folder | Question it answers |
 |---|---|
-| `contract/` | Shared by every producer and consumer: topics, `KafkaConfig`, Avro schemas and wire format |
-| `fx_producer/` | Synthetic trades -> Kafka (Phase 1) |
-| `lakehouse/` | Kafka -> Spark -> DuckLake bronze/silver (Phase 2) |
-| `logs.py` | `F1_LOG_LEVEL` switch for this project's debug output |
+| `services/trade_simulator/` | Where do the synthetic trades come from? |
+| `services/lake_ingest/` | How do trades get into bronze and silver? |
+| `services/alert_detector/` | When does a trade raise an alert? |
+| `contracts/` | What did the services agree on? A change here affects all of them |
+| `connections/` | How do we reach the broker, the lake and the stream engine? |
+| `tools/` | How do I check, grade or maintain it? |
 
-Config is read in one place per package, `KafkaConfig.from_env()` and `LakeConfig.from_env()`, one line per variable.
+A service never imports another service (`tests/test_architecture.py` checks this). Why it is built this way: [ADR-011](../docs/adr/ADR-011-code-structure.md).
+
+## I want to change...
+
+| What | Open | Tool behind it | Used by | Then run |
+|---|---|---|---|---|
+| A calculation or cleaning step | `services/<name>/sql/*.sql` | SQL (DuckDB) | that service | `make test` |
+| An alert rule or its threshold | `services/alert_detector/rules.py` | Spark | the detector | `make test`, then `make grade` |
+| Topic names | `contracts/topics.py`, `docker-compose.yml` | Redpanda (Kafka) | every service that sends or reads messages | `make test`, then the full stack |
+| How messages are packed and read | `contracts/message_format.py`, `/schemas` | Avro | same | `make test`, `make register` |
+| The broker address or client settings | `.env`, `connections/message_broker.py` | Kafka client | simulator, ingest, detector, tools | `make verify` |
+| Where the tables and files live | `.env`, `connections/lake.py` | DuckLake + DuckDB | ingest, lake tools | `make lake-verify` |
+| Streaming memory, time zone, packages | `connections/stream_engine.py` | Spark | ingest, detector | `make stream`, `make detect` |
+
+Settings are read in one place per system, `KafkaConfig.from_env()` and `LakeConfig.from_env()`, one line per variable. `F1_LOG_LEVEL=DEBUG` in front of any command prints debug lines.
