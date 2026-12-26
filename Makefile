@@ -1,7 +1,7 @@
 # F1 commands. Run from the repo root.
 PY := cd app && uv run --env-file ../.env
 
-.PHONY: help setup up down reset topics register produce produce-dry verify stream detect grade lake-verify lake-ui compact test console logs
+.PHONY: help setup up down reset topics register produce produce-dry verify stream detect grade lake-verify gold lake-ui compact test console logs
 
 help:            ## list commands
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -51,6 +51,9 @@ grade:           ## precision/recall + p95 latency of fx.alerts vs ground truth 
 
 lake-verify:     ## check the lake against Kafka: counts, dedupe, late events, small files
 	$(PY) python -m tools.check_lake
+
+gold:            ## rebuild gold_pair_minute from silver and check it (keep running: make gold ARGS="--every-sec 30")
+	$(PY) python -m services.gold_builder.main $(ARGS)
 
 compact:         ## merge small lake files + delete replaced ones (override: make compact ARGS="--keep-hours 0")
 	$(PY) python -m tools.compact_lake $(ARGS)

@@ -22,7 +22,7 @@ from contracts.topics import TRADES_TOPIC
 from logs import setup_logging
 
 from .decode_trades import decode_batch
-from .land_batch import create_tables, write_batch
+from .land_batch import create_tables, flush_inlined_rows, write_batch
 
 CHECKPOINT = Path(__file__).resolve().parents[2] / ".checkpoints" / "fx_trades"
 FLUSH_EVERY = 60  # batches (~5 min at the 5 s trigger): inlined rows move from Postgres to Parquet
@@ -63,7 +63,7 @@ def main() -> None:
         landed = write_batch(db, batch_id, trades)
         if landed and batch_id % FLUSH_EVERY == 0:
             log.debug("batch %d: flushing inlined rows to Parquet", batch_id)
-            db.execute("CALL ducklake_flush_inlined_data('lake')")
+            flush_inlined_rows(db)
         finished = time.monotonic()
         log.debug("batch %d timings: spark->arrow %.0f ms, decode %.0f ms, lake write %.0f ms", batch_id,
                   (fetched - started) * 1000, (decoded - fetched) * 1000, (finished - decoded) * 1000)
