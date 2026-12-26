@@ -1,7 +1,7 @@
 # F1 — Real-time FX Trading Analytics Platform
 
 A self-built, design-first data platform: synthetic FX trades → Redpanda → Spark → anomaly alerts
-(Kappa) + DuckLake analytics (Lambda) → Superset, with OpenTofu for infrastructure.
+(Kappa) + DuckLake analytics (Lambda) → Metabase, with OpenTofu for infrastructure.
 The point is **architecture judgment**: every component is chosen deliberately and defended in an ADR.
 
 - Design docs by phase: [`docs/design/`](docs/design/00-overview.md)
@@ -72,10 +72,28 @@ F1_LAKE_INLINING_ROW_LIMIT=5000
 F1_LAKE_CATALOG="postgres:host=localhost port=15432 dbname=ducklake user=f1 password=${F1_PG_PASSWORD}"
 ```
 
+## Phase 4 quickstart (gold + dashboard)
+
+```bash
+make gold                          # rebuild gold_pair_minute from silver, check it, publish it
+make gold ARGS="--every-sec 30"    # keep it fresh next to `make stream`
+make dashboard                     # set up Metabase and print the dashboard link (http://localhost:3000)
+```
+
+Add these keys to `.env` (Metabase's password needs a mix of letters and digits):
+
+```bash
+METABASE_VERSION=0.65.2-duckdb1.5.6.0   # keep its DuckDB on the version in app/pyproject.toml
+F1_METABASE_EMAIL=admin@example.com
+F1_METABASE_PASSWORD=<secret>
+```
+
+The whole demo, step by step: [docs/demo.md](docs/demo.md).
+
 ## Layout
 
 ```
-docker-compose.yml        Redpanda (Kafka API + Schema Registry) + Console + topic init, Postgres, Garage
+docker-compose.yml        Redpanda (Kafka API + Schema Registry) + Console + topic init, Postgres, Garage, Metabase
 garage.toml               Garage single-node config (secrets come from .env)
 schemas/                  Avro contracts (source of truth): fx_trade, anomaly_episode
 app/                      Python (uv) — one folder per service, plus contracts, connections and tools (see app/README.md)
