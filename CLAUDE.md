@@ -20,12 +20,12 @@ Requirements and the constraint → decision trace: `docs/design/00-overview.md`
 - `docs/design/phase-N-*.md` — one design doc per phase: questions, decisions, spike plan, results. **Source of truth.**
 - `docs/adr/` — Architecture Decision Records.
 - `schemas/` — Avro contracts (source of truth for messages).
-- `app/services/<name>/` — one folder per running process: `trade_simulator`, `lake_ingest`, `alert_detector`. SQL sits in the service's `sql/` folder.
+- `app/services/<name>/` — one folder per running process: `trade_simulator`, `lake_ingest`, `alert_detector`, `gold_builder`, `dashboard`. SQL sits in the service's `sql/` folder.
 - `app/contracts` (topics, message format), `app/connections` (broker, lake, stream engine), `app/tools` (checks, grading, maintenance), `app/tests`. See `app/README.md`.
 - `private/` — the owner's private notes. **Never read, edit or reference it.**
 
 Run everything through `make` (see `make help`): `up`, `register`, `produce`, `stream`, `detect`, `grade`,
-`lake-verify`, `compact`, `lake-ui`, `test`. Existing targets must keep working.
+`lake-verify`, `gold`, `dashboard`, `compact`, `lake-ui`, `test`. Existing targets must keep working.
 
 ## Working rules
 
@@ -50,8 +50,8 @@ Run everything through `make` (see `make help`): `up`, `register`, `produce`, `s
 |---|---|
 | M1 Ingest → lake (Phase 2) | Done |
 | M2 Alerts (Phase 3 spike) | Done |
-| **M3 Gold batch** — `make gold`: silver → `gold_pair_minute` | **Next** |
-| **M4 Serving** — Superset with one dashboard on `gold_pair_minute`, plus `docs/demo.md` | After M3 |
+| **M3 Gold batch** — `make gold`: silver → `gold_pair_minute` | Done |
+| **M4 Serving** — Metabase with one dashboard on `gold_pair_minute`, plus `docs/demo.md` | Done |
 
 Scope and checks for M3–M4: `docs/design/phase-4-batch-serving-reconciliation.md`, section "Thin slice".
 

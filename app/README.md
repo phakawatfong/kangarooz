@@ -7,6 +7,8 @@ Each folder in `services/` is one running process. To follow one, start at its `
 | `services/trade_simulator/` | Where do the synthetic trades come from? |
 | `services/lake_ingest/` | How do trades get into bronze and silver? |
 | `services/alert_detector/` | When does a trade raise an alert? |
+| `services/gold_builder/` | How are the per-minute prices and volumes computed? |
+| `services/dashboard/` | What do people see? (start at `metabase_setup.py`) |
 | `contracts/` | What did the services agree on? A change here affects all of them |
 | `connections/` | How do we reach the broker, the lake and the stream engine? |
 | `tools/` | How do I check, grade or maintain it? |
@@ -18,6 +20,7 @@ A service never imports another service (`tests/test_architecture.py` checks thi
 | What | Open | Tool behind it | Used by | Then run |
 |---|---|---|---|---|
 | A calculation or cleaning step | `services/<name>/sql/*.sql` | SQL (DuckDB) | that service | `make test` |
+| A chart on the dashboard | `services/dashboard/sql/*.sql`, `metabase_setup.py` | Metabase | the dashboard | `make dashboard` |
 | An alert rule or its threshold | `services/alert_detector/rules.py` | Spark | the detector | `make test`, then `make grade` |
 | Topic names | `contracts/topics.py`, `docker-compose.yml` | Redpanda (Kafka) | every service that sends or reads messages | `make test`, then the full stack |
 | How messages are packed and read | `contracts/message_format.py`, `/schemas` | Avro | same | `make test`, `make register` |

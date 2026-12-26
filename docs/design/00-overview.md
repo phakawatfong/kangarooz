@@ -99,22 +99,22 @@ flowchart LR
     SINK["lake sink (Spark foreachBatch → DuckDB)<br>dedupe on trade_id"]
     LAKE[("DuckLake: Postgres catalog + Garage files<br>bronze · silver · ingest_batch<br>+ scheduled compaction")]
     ANOM[("anomaly_event")]
-    BATCH["batch scheduled model<br>(exact, incl. late trades)"]
+    BATCH["gold_builder (DuckDB SQL)<br>gold_pair_minute: exact, incl. late trades"]
     SPEED["speed view<br>(incremental micro-batch)"]
   end
   MQ -->|fx.trades| SINK --> LAKE
   MQ -.->|fx.alerts| ANOM
-  LAKE -.-> BATCH
+  LAKE --> BATCH
   LAKE -.-> SPEED
   ANOM -.-> BATCH
-  BATCH -.-> SB["serving batch"] -.-> BI["BI reports / analysts"]
+  BATCH --> BI["Metabase (DuckDB inside)<br>dashboard for analysts"]
   SPEED -.-> SS["serving speed"] -.-> RT["freshness dashboards / real-time app"]
 
   classDef planned stroke-dasharray: 5 5
-  class DB,NOT,AL,ANOM,BATCH,SPEED,SB,BI,SS,RT planned
+  class DB,NOT,AL,ANOM,SPEED,SS,RT planned
 ```
 
-Solid boxes and arrows are built (Phases 1–3). Dashed ones are designed but not built yet.
+Solid boxes and arrows are built (Phases 1–4, thin slice). Dashed ones are designed but not built yet.
 
 - **Alert path (Kappa):** the `detector` reads `fx.trades` and writes `fx.alerts`, keyed by a deterministic `alert_id`. The `notifier` is designed but not built; it would dedupe on `alert_id` and apply a cooldown. Rule changes are backtested by replaying the log with a new `rule_version`.
 - **Rule evaluation (offline):** the `grader` scores the rules' alerts against the simulator's ground-truth labels (precision, recall, p95 latency). It is a measuring tool, not part of the alert path.
@@ -134,7 +134,7 @@ Solid boxes and arrows are built (Phases 1–3). Dashed ones are designed but no
 | Table format + catalog | DuckLake (Postgres catalog) | ADR-003 |
 | Object storage | Garage (laptop) → S3 (AWS) | ADR-004 |
 | Batch + query | DuckDB | — |
-| BI | Superset | — |
+| BI | Metabase, DuckDB driver | [phase 4, D6](phase-4-batch-serving-reconciliation.md) |
 | IaC | OpenTofu | ADR-009 |
 
 ## 6. Phases

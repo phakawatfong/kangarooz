@@ -16,11 +16,20 @@ CREATE_TABLES = (SQL / "create_tables.sql").read_text()
 INSERT_BRONZE = (SQL / "insert_bronze.sql").read_text()
 INSERT_SILVER = (SQL / "insert_silver.sql").read_text()
 
+OWN_TABLES = ("bronze_fx_trade", "silver_fx_trade", "ingest_batch")
+
 log = logging.getLogger(__name__)
 
 
 def create_tables(db: duckdb.DuckDBPyConnection) -> None:
     db.execute(CREATE_TABLES)
+
+
+def flush_inlined_rows(db: duckdb.DuckDBPyConnection) -> None:
+    """Move small batches from the catalog to Parquet files. Only this service's tables: a lake-wide flush also
+    rewrites gold, and whichever of the two commits last fails with a conflict."""
+    for table in OWN_TABLES:
+        db.execute("CALL ducklake_flush_inlined_data('lake', table_name => ?)", [table])
 
 
 def write_batch(db: duckdb.DuckDBPyConnection, batch_id: int, incoming: pa.Table) -> bool:

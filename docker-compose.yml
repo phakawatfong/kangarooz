@@ -1,5 +1,6 @@
 # Local stack. Phase 1: one Redpanda broker (Kafka API + built-in Schema Registry) + Redpanda Console.
 # Phase 2: Postgres (DuckLake catalog) + Garage (S3-compatible object storage for the Parquet files).
+# Phase 4: Metabase (dashboards on the lake).
 # Single node, replication factor 1 = laptop dev profile (production design assumes RF=3).
 name: f1
 
@@ -123,8 +124,35 @@ services:
       timeout: 5s
       retries: 20
 
+  # Dashboards. DuckDB runs inside Metabase (its driver) and reads the lake directly; `make dashboard` sets it up.
+  # The version is <metabase>-duckdb<driver>: keep its DuckDB on the same version as app/pyproject.toml.
+  metabase:
+    image: ghcr.io/motherduckdb/metabase-duckdb:${METABASE_VERSION}
+    container_name: f1-metabase
+    depends_on:
+      postgres:
+        condition: service_healthy
+      garage:
+        condition: service_healthy
+    environment:
+      JAVA_TOOL_OPTIONS: -Xmx1g
+      MB_DB_FILE: /home/metabase/data/metabase.db   # Metabase's own state (users, dashboards), not lake data
+      MB_ANON_TRACKING_ENABLED: "false"
+      MB_CHECK_FOR_UPDATES: "false"
+      MB_LOAD_SAMPLE_CONTENT: "false"
+    ports:
+      - "3000:3000"
+    volumes:
+      - metabase-data:/home/metabase/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:3000/api/health || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+
 volumes:
   redpanda-data:
   postgres-data:
   garage-meta:
   garage-data:
+  metabase-data:

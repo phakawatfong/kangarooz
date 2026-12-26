@@ -16,6 +16,6 @@ Turn the project into a presentable whole: one-page architecture doc, dashboard 
 
 ## Deliverables
 - One-page architecture doc: diagram, ADR links, failure modes, what changes at 100×
-- Superset dashboard (OHLC/VWAP, anomaly timeline, precision/recall)
+- Metabase dashboard (OHLC/VWAP, anomaly timeline, precision/recall)
 - Optional: MCP server; AWS demo via OpenTofu (Fargate or Lightsail), then destroy
 - 2-minute project walkthrough
