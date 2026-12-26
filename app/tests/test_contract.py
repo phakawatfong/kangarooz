@@ -9,12 +9,12 @@ import pytest
 from fastavro.validation import validate
 from pydantic import ValidationError
 
-from fx_producer.simulation.anomalies import AnomalyInjector
-from contract.avro_codec import (EPISODE_SCHEMA, REGISTRY_HEADER_BYTES, TRADE_SCHEMA, decode, encode, parsed_schema,
+from services.trade_simulator.anomalies import AnomalyInjector
+from contracts.message_format import (EPISODE_SCHEMA, REGISTRY_HEADER_BYTES, TRADE_SCHEMA, decode, encode, parsed_schema,
                                  schema_text)
-from fx_producer.config import SimConfig
-from fx_producer.simulation.market import MarketSimulator
-from fx_producer.domain import AnomalyEpisode, Trade
+from services.trade_simulator.config import SimConfig
+from services.trade_simulator.market import MarketSimulator
+from services.trade_simulator.trade import AnomalyEpisode, Trade
 
 NOW = datetime(2026, 10, 14, 9, 0, tzinfo=timezone.utc)
 

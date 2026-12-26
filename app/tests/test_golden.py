@@ -13,14 +13,14 @@ from types import SimpleNamespace
 import pytest
 from confluent_kafka.schema_registry import Schema
 
-from contract.avro_codec import schema_text
-from fx_producer import produce
-from fx_producer.register_schemas import SCHEMA_FILE_BY_SUBJECT
+from contracts.message_format import schema_text
+from services.trade_simulator import main as produce
+from tools.register_schemas import SCHEMA_FILE_BY_SUBJECT
 
 mock = pytest.importorskip("confluent_kafka.schema_registry._sync.mock_schema_registry_client")
 
 GOLDEN = Path(__file__).parent / "golden"
-KAFKA_MODULE = "fx_producer.adapters.kafka_sink"
+KAFKA_MODULE = "services.trade_simulator.kafka_sink"
 EPOCH = datetime(2026, 10, 14, 9, 0, tzinfo=timezone.utc)
 ARGS = [
     "--seed", "42", "--duration", "12",

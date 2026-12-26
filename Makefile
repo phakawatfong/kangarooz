@@ -15,7 +15,7 @@ setup:           ## check Java 17+, install Python deps, prefetch the Spark jar 
 	  echo "Spark needs Java 17+ (found: $${v:-none}). With SDKMAN: sdk env install (reads .sdkmanrc)."; exit 1; fi; \
 	echo "java $$v ok ($$java)"
 	cd app && uv sync
-	$(PY) python -m lakehouse.prefetch
+	$(PY) python -m tools.prefetch
 
 up:              ## start Redpanda, Console, Postgres, Garage and create topics
 	docker compose up -d
@@ -29,34 +29,34 @@ reset:           ## stop and DELETE all data (Redpanda, lake catalog + files, Sp
 	rm -rf app/.checkpoints
 
 register:        ## register Avro schemas + BACKWARD compatibility
-	$(PY) python -m fx_producer.register_schemas
+	$(PY) python -m tools.register_schemas
 
 produce:         ## run the producer (override: make produce ARGS="--rate 1000 --duration 120")
-	$(PY) python -m fx_producer.produce $(ARGS)
+	$(PY) python -m services.trade_simulator.main $(ARGS)
 
 produce-dry:     ## producer without Kafka: samples + Avro sizes
-	$(PY) python -m fx_producer.produce --dry-run --duration 5 $(ARGS)
+	$(PY) python -m services.trade_simulator.main --dry-run --duration 5 $(ARGS)
 
 verify:          ## check size, header, partitions, duplicates, ground truth
-	$(PY) python -m fx_producer.verify
+	$(PY) python -m tools.check_kafka
 
 stream:          ## Spark sink: fx.trades -> DuckLake bronze + silver (Ctrl+C to stop)
-	$(PY) python -m lakehouse.stream
+	$(PY) python -m services.lake_ingest.main
 
 detect:          ## Spark detector: fx.trades -> rules -> fx.alerts (override: make detect ARGS="--rule-version 2 --slide '2 seconds'")
-	$(PY) python -m detector.job $(ARGS)
+	$(PY) python -m services.alert_detector.main $(ARGS)
 
 grade:           ## precision/recall + p95 latency of fx.alerts vs ground truth (override: make grade ARGS="--rule-version 2")
-	$(PY) python -m detector.grade $(ARGS)
+	$(PY) python -m tools.grade_alerts $(ARGS)
 
 lake-verify:     ## check the lake against Kafka: counts, dedupe, late events, small files
-	$(PY) python -m lakehouse.verify
+	$(PY) python -m tools.check_lake
 
 compact:         ## merge small lake files + delete replaced ones (override: make compact ARGS="--keep-hours 0")
-	$(PY) python -m lakehouse.compact $(ARGS)
+	$(PY) python -m tools.compact_lake $(ARGS)
 
 lake-ui:          ## DuckDB UI on the lake at http://localhost:4213 (Spark UI: :4040, Console: :8080)
-	$(PY) python -m lakehouse.ui
+	$(PY) python -m tools.lake_ui
 
 test:            ## unit tests (no broker needed)
 	$(PY) pytest -q

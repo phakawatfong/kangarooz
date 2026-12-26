@@ -1,0 +1,59 @@
+# CLAUDE.md — kangarooz
+
+A design-first, real-time FX trading analytics platform that runs on one laptop. The goal of the project is
+**architecture judgment**: every component exists because of a requirement, and every decision is recorded
+with the alternative it rejected. Code exists to prove a design, not to ship a product.
+
+## Architecture (the shape, not the tools)
+
+- **A1 Hybrid paths:** a streaming path for alerts (Kappa) and a recompute path for reports (Lambda). ADR-001.
+- **A2 Log-first ingestion:** trade events in Redpanda are the source of truth. ADR-002.
+- **A3 Lakehouse on object storage:** bronze → silver → gold in DuckLake (Postgres catalog, Parquet on Garage/S3). ADR-003, ADR-004.
+- **A4 Single node, scale up:** Spark in local mode for streaming, DuckDB for all analytics SQL. ADR-005.
+- **A5 Exactly-once via a transactional sink:** bronze + silver + ingest ledger commit in one DuckLake transaction; alerts carry a deterministic `alert_id`.
+- **A6 Regional cells** for data residency (design only).
+
+Requirements and the constraint → decision trace: `docs/design/00-overview.md`.
+
+## Where things are
+
+- `docs/design/phase-N-*.md` — one design doc per phase: questions, decisions, spike plan, results. **Source of truth.**
+- `docs/adr/` — Architecture Decision Records.
+- `schemas/` — Avro contracts (source of truth for messages).
+- `app/services/<name>/` — one folder per running process: `trade_simulator`, `lake_ingest`, `alert_detector`. SQL sits in the service's `sql/` folder.
+- `app/contracts` (topics, message format), `app/connections` (broker, lake, stream engine), `app/tools` (checks, grading, maintenance), `app/tests`. See `app/README.md`.
+- `private/` — the owner's private notes. **Never read, edit or reference it.**
+
+Run everything through `make` (see `make help`): `up`, `register`, `produce`, `stream`, `detect`, `grade`,
+`lake-verify`, `compact`, `lake-ui`, `test`. Existing targets must keep working.
+
+## Working rules
+
+1. **Read the relevant phase doc before planning.** Plan first; every step must name the design question it answers.
+2. **This is a spike, not a product.** Minimal code. No generalisation, no frameworks, no config layers, no polish.
+   If a task answers no question in the phase doc, it is out of scope — say so instead of building it.
+3. **Stop when the phase doc's checks pass.** Do not add features beyond the "Thin slice" or "Spike plan" scope.
+4. **Verify on the real stack** (Docker Compose), not only in unit tests. Record measured numbers and surprises
+   in the phase doc's Results section.
+5. **Conventions:** UTC everywhere; pinned versions in `.env`; messages use the Confluent wire format;
+   analytics read silver, never bronze; money stays decimal.
+6. **Never commit, push or open a PR without asking.** Keep commits small: one per question answered.
+7. **Code structure (ADR-011):** a service never imports another service; SQL goes in `.sql` files, not Python strings;
+   name files by purpose, not by tool. Don't add a catch-all `shared/` folder or `domain`/`infrastructure` layers.
+8. If the design looks wrong or a decision is missing, **stop and ask** rather than deciding silently.
+
+## Current goal
+
+**Finish the walking skeleton:** one thin example of every path, runnable as one demo.
+
+| Milestone | Status |
+|---|---|
+| M1 Ingest → lake (Phase 2) | Done |
+| M2 Alerts (Phase 3 spike) | Done |
+| **M3 Gold batch** — `make gold`: silver → `gold_pair_minute` | **Next** |
+| **M4 Serving** — Superset with one dashboard on `gold_pair_minute`, plus `docs/demo.md` | After M3 |
+
+Scope and checks for M3–M4: `docs/design/phase-4-batch-serving-reconciliation.md`, section "Thin slice".
+
+**Not now:** speed view, reconciliation, scheduler choice (ADR-007), backtests, the other alert rules,
+notifier service, OpenTofu/AWS. Each comes back only when a design question needs it.

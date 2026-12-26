@@ -16,6 +16,7 @@ One file per decision, written with the 5-step template below. The magic is in s
 | 008 | Partitioning, keys, hot pairs | 5 | — |
 | 009 | IaC scope + environments | 5 | — |
 | 010 | MCP access model | 6 | — |
+| [011](ADR-011-code-structure.md) | Code structure: service folders, one build | 4 | Accepted |
 
 ## Template
 
