@@ -9,6 +9,7 @@ Latency (D4): the triggering trade's Kafka timestamp -> the alert's Kafka timest
 from __future__ import annotations
 
 import argparse
+import math
 from collections import Counter, defaultdict
 from datetime import datetime
 
@@ -19,7 +20,7 @@ from confluent_kafka.serialization import MessageField, SerializationContext
 
 from connections.message_broker import KafkaConfig, consume
 from contracts.topics import ALERTS_TOPIC, GROUND_TRUTH_TOPIC, TRADES_TOPIC
-from services.alert_detector.rules import ACCOUNT_BURST_MIN_TRADES, LATE_AFTER_MS
+from services.alert_detector.rules import LATE_AFTER_MS
 
 RULES = ("fat_finger", "account_burst")
 Record = tuple[dict, int]  # a decoded message and its Kafka timestamp (ms)
@@ -88,7 +89,10 @@ def trigger_times(alerts: list[dict], trades: list[Record]) -> dict[str, int]:
         # Same per-record late rule as the detector.
         counted = sorted(arrived for event, arrived in trades_by_user[alert["scope_key"]]
                          if start <= event < end and arrived - event <= LATE_AFTER_MS)
-        return counted[ACCOUNT_BURST_MIN_TRADES - 1] if len(counted) >= ACCOUNT_BURST_MIN_TRADES else None
+        # Exact for a limit of 50. A higher, market-relative limit was lower a moment earlier, so its latency reads
+        # slightly low.
+        needed = math.ceil(alert["threshold"])
+        return counted[needed - 1] if len(counted) >= needed else None
 
     times = {alert["alert_id"]: triggered_at(alert) for alert in alerts}
     return {alert_id: trigger for alert_id, trigger in times.items() if trigger is not None}

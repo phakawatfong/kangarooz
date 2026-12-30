@@ -53,7 +53,7 @@ The walking skeleton (M1–M4) is done. **Now: make alerts worth reading** (M5),
 | M2 Alerts (Phase 3 spike) | Done |
 | **M3 Gold batch** — `make gold`: silver → `gold_pair_minute` | Done |
 | **M4 Serving** — Metabase with one dashboard on `gold_pair_minute`, plus `docs/demo.md` | Done |
-| **M5 Alert baselines** — `account_burst` compares a user with the whole market (ADR-012) | Plan written, no code yet |
+| **M5 Alert baselines** — `account_burst` compares a user with the whole market (ADR-012) | QA1 missed the latency limit; next step to be decided |
 
 Scope and checks: `docs/design/phase-4-batch-serving-reconciliation.md`, sections "Thin slice" (M3–M4) and
 "Spike: alert baselines (M5)". In M5, answer QA1 (Spark latency) first; if it fails, stop and ask.

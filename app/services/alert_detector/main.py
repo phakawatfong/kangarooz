@@ -9,11 +9,12 @@ replay it from the earliest offset (Q3); a new --rule-version or --slide starts 
 from __future__ import annotations
 
 import argparse
+import json
 import time
 from pathlib import Path
 
 from pyspark.sql import DataFrame
-from pyspark.sql.streaming import StreamingQuery
+from pyspark.sql.streaming import DataStreamWriter, StreamingQuery
 
 from connections.message_broker import KafkaConfig, registered_schema_id
 from connections.stream_engine import spark_session
@@ -21,7 +22,8 @@ from contracts.message_format import ALERT_SCHEMA, TRADE_SCHEMA
 from contracts.topics import ALERTS_TOPIC, TRADES_TOPIC
 from logs import setup_logging
 
-from .rules import account_burst, decode_trades, fat_finger, to_kafka
+from .rules import (account_burst, account_burst_vs_market, decode_trades, fat_finger, to_kafka,
+                    user_and_market_counts)
 
 CHECKPOINTS = Path(__file__).resolve().parents[2] / ".checkpoints" / "detector"
 PROGRESS_EVERY_S = 10
@@ -45,7 +47,11 @@ def main() -> None:
     parser.add_argument("--rule-version", type=int, default=1)
     parser.add_argument("--slide", help='account_burst slide, e.g. "2 seconds"; omit for tumbling')
     parser.add_argument("--trigger", help='processing-time trigger, e.g. "1 second"; omit for as-fast-as-possible (D5)')
+    parser.add_argument("--shares", type=Path, help="QA1 spike: JSON file {user_id: usual share of all trades}; "
+                                                    "compares account_burst with the market (ADR-012)")
     args = parser.parse_args()
+    if args.shares and args.slide:
+        parser.error("--shares works with tumbling windows only")
     setup_logging()
     kafka_config = KafkaConfig.from_env()
     trade_schema_id = registered_schema_id(kafka_config, TRADES_TOPIC, TRADE_SCHEMA)
@@ -64,21 +70,35 @@ def main() -> None:
 
     suffix = f"v{args.rule_version}" + (f"-slide-{args.slide.replace(' ', '')}" if args.slide else "")
 
-    def start(rule: str, alerts: DataFrame, output_mode: str) -> StreamingQuery:
-        writer = (to_kafka(alerts, alert_schema_id).writeStream.format("kafka")
-                  .queryName(f"{rule}-{suffix}")
-                  .option("kafka.bootstrap.servers", kafka_config.bootstrap_servers)
-                  .option("topic", ALERTS_TOPIC)
+    to_alerts_topic = {"kafka.bootstrap.servers": kafka_config.bootstrap_servers, "topic": ALERTS_TOPIC}
+
+    def start(rule: str, writer: DataStreamWriter, output_mode: str) -> StreamingQuery:
+        writer = (writer.queryName(f"{rule}-{suffix}")
                   .option("checkpointLocation", str(CHECKPOINTS / f"{rule}-{suffix}"))
                   .outputMode(output_mode))
         if args.trigger:
             writer = writer.trigger(processingTime=args.trigger)
         return writer.start()
 
+    def alerts_writer(alerts: DataFrame) -> DataStreamWriter:
+        return to_kafka(alerts, alert_schema_id).writeStream.format("kafka").options(**to_alerts_topic)
+
+    def market_writer(shares: DataFrame) -> DataStreamWriter:
+        def send_alerts(counts: DataFrame, _batch_id: int) -> None:
+            alerts = account_burst_vs_market(counts, shares, args.rule_version)
+            to_kafka(alerts, alert_schema_id).write.format("kafka").options(**to_alerts_topic).save()
+        return user_and_market_counts(trades).writeStream.foreachBatch(send_alerts)
+
+    if args.shares:
+        rows = list(json.loads(args.shares.read_text()).items())
+        account_burst_writer = market_writer(spark.createDataFrame(rows, "user_id string, share double"))
+    else:
+        account_burst_writer = alerts_writer(account_burst(trades, args.rule_version, args.slide))
+
     queries = [
-        start("fat_finger", fat_finger(trades, args.rule_version), "append"),
+        start("fat_finger", alerts_writer(fat_finger(trades, args.rule_version)), "append"),
         # D3: update mode emits at the first trigger past the threshold; append would wait for the watermark (>= 40 s).
-        start("account_burst", account_burst(trades, args.rule_version, args.slide), "update"),
+        start("account_burst", account_burst_writer, "update"),
     ]
     print(f"detecting on {TRADES_TOPIC} -> {ALERTS_TOPIC} ({suffix}, trigger={args.trigger or 'asap'}); Ctrl+C to stop",
           flush=True)

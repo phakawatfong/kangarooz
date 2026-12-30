@@ -21,9 +21,10 @@ Spark meeting p95 < 5 s was an assumption when this was decided. Measured since,
 |---|---|
 | Detector and producer only (Phase 3) | 1.3–1.7 s |
 | Detector and producer only (Phase 4) | 5.2 s |
+| Detector and producer only (M5, laptop in Low Power Mode) | 4.5–5.8 s |
 | The whole stack on one laptop (Phase 4) | 17.2 s |
 
-So it holds with resources to itself, but with little margin, and not when everything shares one laptop. The Phase 3 to Phase 4 difference is unexplained; the [M5 spike](../design/phase-4-batch-serving-reconciliation.md#spike-alert-baselines-m5) measures it again.
+So it holds with resources to itself, but with little margin, and not when everything shares one laptop. The [M5 spike](../design/phase-4-batch-serving-reconciliation.md#spike-alert-baselines-m5) found that most of a batch is the fixed cost of saving state, and suspects the laptop's power mode and security scanner.
 
 ## 2. Alternatives considered
 

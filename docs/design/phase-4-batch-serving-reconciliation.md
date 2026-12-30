@@ -104,7 +104,7 @@ The rules are the same in both runs, so the difference is contention, not design
 
 ## Spike: alert baselines (M5)
 
-**Status:** plan, no code yet · tests [ADR-012](../adr/ADR-012-alert-baselines.md)
+**Status:** QA1 failed on latency (2026-12-30), stopped for a decision; QA2–QA4 not started · tests [ADR-012](../adr/ADR-012-alert-baselines.md)
 
 **Purpose:** find out whether `account_burst` can compare a user with the whole market, on the real stack, without making alerts depend on the lake. Riskiest question first. **Stop when the checks pass.**
 
@@ -121,8 +121,28 @@ Do this first, with a hand-made baseline and no batch job. If it fails, the rest
 - **Build:** each trade counts twice, once for its user and once for the whole market, in the same `groupBy(window, key)`. `foreachBatch` then joins the users that changed with the market's row and the baseline, and writes the alerts to Kafka. No custom state. The join misses nothing: a user's count only rises when the user trades, and more market activity only raises the limit.
 - **Measure:** today's rule and the new one in the same session, detector and producer only. Phase 4 measured today's rule at 5.2 s p95 and Phase 3 at 1.3–1.7 s, so today's number is needed first.
 - **Check:**
-  - [ ] p95 < 5 s for `account_burst`, and no more than 1 s slower than today's rule in the same session
+  - [ ] **Failed, see results below:** p95 < 5 s for `account_burst`, and no more than 1 s slower than today's rule in the same session
   - **If it fails: stop, record it, and bring the options back** (custom state, a simpler rule, Flink)
+
+#### QA1 results (2026-12-30): failed on latency, the rule itself works
+
+**Setup:** detector and producer only, 500 trades/s, 5 min per run, the two rules taking turns, 6 injected account bursts/min. The shares were hand-made from the simulator's own weights, so precision here is a best case.
+
+| Run | Rule | `account_burst` p95 | Real alerts | Bursts found |
+|---|---|---|---|---|
+| 1 | Flat 50 (today) | 4.5 s | 41 of 542 | 28 of 29 |
+| 2 | Share × market | **6.2 s** | 38 of 39 | 26 of 26 |
+| 3 | Flat 50 (today) | 5.8 s | 55 of 528 | 36 of 36 |
+| 4 | Share × market | **7.3 s** | 50 of 50 | 32 of 32 |
+
+- **Both limits are missed:** p95 is over 5 s, and 1.5–1.7 s slower than today's rule. Each new-rule p95 rests on only 39–50 alerts, so treat it as approximate.
+- **Today's rule has no margin either:** 4.5–5.8 s.
+- **The first version counted twice.** It joined the micro-batch with itself, and Spark ran the streaming aggregation twice in spite of `persist()` (12 state stores instead of 6; p95 7.1 and 7.4 s). Reading the counts once, with a window function, fixed that.
+- **Most of a batch is fixed cost, not counting.** A batch of about 1,300 trades takes 2.4 s: about 0.7 s for Spark's progress files, and most of the rest inside the step that saves state. An alert waits for the running batch and then its own, so batch time counts almost twice.
+- **Fewer partitions help.** With 2 instead of 6, a batch took 1.8 s instead of 2.4 s (one short run, alert latency not measured).
+- **The laptop was not in a fair state:** on battery in Low Power Mode, with the company's security scanner using about 2.5 of 8 cores while Spark's Java process used under half of one. Scanning the many small state files is the likely reason batches are slow, but that is not proven. Phase 3 measured 0.3–0.7 s per batch with the same rule, and its power state wasn't recorded.
+
+**Next, to be decided:** repeat with both rules on 2 partitions, on mains power with Low Power Mode off. Until then this doesn't show that Spark can't do it, or that it can.
 
 ### QA2. Are the alerts worth reading?
 - **Build:** `services/baseline_builder/` with its SQL in `sql/`: silver → each user's median share of trades per 10 s window. It checks the result, then publishes one versioned message to `fx.baselines` (new Avro schema). `make baselines`, with `--every-sec` like `make gold`. Alerts fill the existing `baseline` field with the expected count.

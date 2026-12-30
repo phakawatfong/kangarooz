@@ -2,6 +2,8 @@
 
 Status: Proposed (needs the spike in [phase 4](../design/phase-4-batch-serving-reconciliation.md#spike-alert-baselines-m5))    Date: 2026-12-30    Owner: Kids
 
+**Spike status (2026-12-30):** the rule works on the live stack, but QA1 missed the latency limit (p95 6.2–7.3 s). See the [results](../design/phase-4-batch-serving-reconciliation.md#qa1-results-2026-12-30-failed-on-latency-the-rule-itself-works).
+
 ## Decision
 
 **The batch side computes what is "normal" and publishes it to a Kafka topic, `fx.baselines`. The detector keeps the latest version in memory and never reads the lake.**
