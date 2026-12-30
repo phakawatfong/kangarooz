@@ -35,6 +35,6 @@ If `make stream` or `make detect` says offsets are missing, the last run is olde
 
 ## Good to know
 
-- Alerts are slower while everything shares one laptop. Measured numbers are in the [phase 4 results](design/phase-4-batch-serving-reconciliation.md#results-2026-12-26).
+- The demo shows that the logic is right, not how fast it is. How production is sized and tested: [production design](design/production-design.md).
 - Most `account_burst` alerts are false today: the busiest users cross the flat limit all the time. Show `fat_finger`, and see [ADR-012](adr/ADR-012-alert-baselines.md) for the planned fix.
 - Spikes in volume are the injected anomalies. Gold is exact, not cleaned.

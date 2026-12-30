@@ -1,7 +1,7 @@
 # Local stack. Phase 1: one Redpanda broker (Kafka API + built-in Schema Registry) + Redpanda Console.
 # Phase 2: Postgres (DuckLake catalog) + Garage (S3-compatible object storage for the Parquet files).
 # Phase 4: Metabase (dashboards on the lake).
-# Single node, replication factor 1 = laptop dev profile (production design assumes RF=3).
+# Single node, replication factor 1 = local development only (production: 3 brokers, RF=3).
 name: f1
 
 services:

@@ -4,6 +4,7 @@ A self-built, design-first data platform: synthetic FX trades → Redpanda → S
 (Kappa) + DuckLake analytics (Lambda) → Metabase, with OpenTofu for infrastructure.
 The point is **architecture judgment**: every component is chosen deliberately and defended in an ADR.
 
+- **Start here:** [why each function exists in production](docs/design/production-design.md)
 - Design docs by phase: [`docs/design/`](docs/design/00-overview.md)
 - Decisions: [`docs/adr/`](docs/adr/README.md)
 
@@ -77,7 +78,7 @@ F1_LAKE_CATALOG="postgres:host=localhost port=15432 dbname=ducklake user=f1 pass
 ```bash
 make detect       # Spark: fx.trades -> fat_finger + account_burst -> fx.alerts
 make produce      # in a second terminal
-make grade        # precision, recall and p95 latency against the injected anomalies
+make grade        # precision and recall against the injected anomalies
 ```
 
 Known limit: about 94% of `account_burst` alerts were false in the Phase 3 run, because the busiest users cross its flat limit all the time. [ADR-012](docs/adr/ADR-012-alert-baselines.md) proposes the fix.

@@ -6,7 +6,7 @@
 Turn the project into a presentable whole: one-page architecture doc, dashboard and demo.
 
 ## Questions to answer
-- Cost: laptop vs AWS demo; what would production cost and why.
+- Cost: what production costs at 1k and 5k trades/s, and what drives it.
 - Security: IAM, secrets, least privilege, read-only roles. Known gap: Metabase admins can read the lake credentials.
 - Observability: consumer lag, throughput, alert latency, age of the alert baselines.
 - MCP access model: read-only named tools, no free-form SQL.

@@ -4,7 +4,7 @@ Status: Accepted    Date: 2026-10-17    Owner: Kids
 
 ## Decision
 
-**Garage locally → S3 on AWS.** Same S3 API, so switching is a config change (endpoint + credentials).
+**Object storage with the S3 API.** In production, a managed service that keeps several copies. In local development, Garage stands in for it. Switching is a config change (endpoint + credentials).
 
 ## 1. Driving requirement
 
@@ -12,7 +12,9 @@ Must-haves:
 1. S3-compatible API
 2. Move to the cloud (AWS S3) without code changes
 
-Deciding requirement: **self-hosted at zero cost, light enough for a 16 GB laptop** — this is what rules out S3 for local development.
+Production requirement: trades survive the loss of a disk or a zone, storage grows by up to ~1.3 TB a month, and regulated data can be locked against deletion.
+
+The options below compare the **local stand-in**, which only has to be free, light and speak the same API.
 
 ## 2. Alternatives considered
 
@@ -31,7 +33,7 @@ Deciding requirement: **self-hosted at zero cost, light enough for a 16 GB lapto
 ## 4. What I gave up
 
 1. Partial S3 API (no versioning / object lock, limited lifecycle rules)
-2. Durability — single node on a laptop disk, no replication: if the disk dies, the lake is gone
+2. Durability in local development: one copy on one disk. Never use this setup for real data
 3. Smaller community
 4. Local ≠ cloud auth — Garage uses its own access keys, not IAM roles/policies, so the security model is only exercised on AWS
 
@@ -39,6 +41,6 @@ Deciding requirement: **self-hosted at zero cost, light enough for a 16 GB lapto
 
 1. Need object versioning → **S3**
 2. Need auditability or regulatory retention (object lock) → **S3**
-3. Laptop disk can't hold the data (~150 GB/month with no retention) → **S3**, or add retention
+3. A provider without object lock or region choice can't be used for regulated data
 4. Need a shared environment for a team → skip local, **go straight to S3**
 5. Spike shows Garage lacks an S3 call DuckDB/Spark needs → **SeaweedFS**

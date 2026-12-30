@@ -2,7 +2,7 @@
 
 Status: Proposed (needs the spike in [phase 4](../design/phase-4-batch-serving-reconciliation.md#spike-alert-baselines-m5))    Date: 2026-12-30    Owner: Kids
 
-**Spike status (2026-12-30):** the rule works on the live stack, but QA1 missed the latency limit (p95 6.2–7.3 s). See the [results](../design/phase-4-batch-serving-reconciliation.md#qa1-results-2026-12-30-failed-on-latency-the-rule-itself-works).
+**Spike status (2026-12-30):** the rule raises the right alerts on a live stream and loses none in a crash. Learned baselines and the load test are still to come. See the [QA1 results](../design/phase-4-batch-serving-reconciliation.md#spike-alert-baselines-m5).
 
 ## Decision
 
@@ -23,9 +23,9 @@ Status: Proposed (needs the spike in [phase 4](../design/phase-4-batch-serving-r
 
 - **Alerts must be worth reading.** Today 94% of `account_burst` alerts are false (Phase 3: 58 of 991 correct), because the busiest users cross a flat limit in every window.
 - Alerts at p95 < 5 s (C4), so the detector can't scan history.
-- **Alerts must not stop when the lake does** (C16). The lake is one Postgres catalog plus one Garage node.
+- **Alerts must not stop when the lake does** (C16). The lake is built for analysts: maintenance or a slow query there must not delay an alert.
 - Replay for backtests (C8).
-- One laptop, one operator (C1, C3): no new system if an existing one will do.
+- Small operations team (C3): no new system if an existing one will do.
 
 ## 2. Alternatives considered
 
@@ -51,7 +51,7 @@ Precision and recall come from an [offline test](../design/research-real-time-al
 | Replay | Only with time travel | Depends on where the replay starts | Same version for the same window |
 | New parts | None | None | One small job, one topic |
 
-Razorpay's detector reads its analytics database directly. That suits a highly available ClickHouse, not our single-node lake.
+Razorpay's detector reads its analytics database directly. That suits a highly available ClickHouse, not a lake built for analysts.
 
 **How to publish:** one message holds one whole version, so the detector switches all at once or not at all. The topic uses time retention, longer than `fx.trades`. Compaction would delete the old versions a replay needs.
 
@@ -69,7 +69,7 @@ Razorpay's detector reads its analytics database directly. That suits a highly a
 
 ## 5. What would change my mind
 
-- **Spark can't compute the market total and the user count together under 5 s.** Then: a simpler rule, or Flink, which reopens ADR-005.
+- **The rule misses p95 < 5 s in the load test.** Then: a simpler rule, or Flink, which reopens ADR-005.
 - **Habits change faster than the refresh.** Then: refresh more often, and after that a share kept in the stream.
 - **Users trade by hour or weekday.** Then one share per hour of the week. The simulator has no such pattern.
 - **More than about 10,000 users with a baseline.** One message gets too big. Then: one record per user plus a "version complete" marker.

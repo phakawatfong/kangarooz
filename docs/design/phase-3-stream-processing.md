@@ -69,12 +69,12 @@ Decided before any spike code. Each decision gives how the mechanism works, the 
 
 | | **Separate process** ✅ | Second query in the lake-sink app |
 |---|---|---|
-| Memory (16 GB) | One more JVM (~1–2 GB) | One JVM |
+| Resources | One more process to run and size | One process |
 | Failure / restart | Independent: the Q3 kill test leaves ingest alone | Killing it kills the lake sink too |
 | Latency (Q1) | Clean measurement | The lake sink's Python `foreachBatch` competes for the driver; needs FAIR scheduler pools |
 | Rule change | Ingest keeps running | Ingest restarts |
 
-**Why:** Q1 and Q3 both need isolation, and one JVM is an affordable price for it. Matches `detector-worker` in the overview.
+**Why:** Q1 and Q3 both need isolation, and in production the alert path must not stop or slow down because of the lake path. One more process is an affordable price. Matches `detector-worker` in the overview.
 
 ### D2. Native `from_avro` / `to_avro` + Spark's Kafka sink (Q0)
 **How it works:** `groupBy(window)` needs the trade fields as columns, so decoding must be a Spark expression. It can't live inside `foreachBatch`. OSS Spark reads and writes raw Avro, not the Confluent wire format (magic byte + 4-byte schema id + body; Databricks handles it, OSS doesn't). So the 5-byte header is stripped (`substring(value, 6)`, plus a check of the schema id) and prepended (`concat(header, to_avro(...))`) by hand.
@@ -129,7 +129,7 @@ Decided before any spike code. Each decision gives how the mechanism works, the 
 - `processingTime=1s` adds up to 1 s.
 - `5s` (as in the lake sink) adds up to 5 s and puts p95 at risk.
 
-Record p95 for the default trigger and for 1 s, to know what the SLA costs in CPU.
+The load test should compare the default trigger with 1 s, to know what the SLA costs in CPU.
 
 ### Smaller choices
 - **`is_late` = trade arrival − `event_timestamp` > 30 s.** Spark doesn't expose the current watermark as a column, and `current_timestamp()` would mark every trade late during a replay from earliest. That would break the comparison in Q3.
@@ -176,7 +176,7 @@ Record p95 for the default trigger and for 1 s, to know what the SLA costs in CP
 ### Q1. Can Spark hold p95 < 5 s for a window rule? (ADR-005 assumption)
 - **Build:** `account_burst`: 10 s tumbling window per `user_id`, fixed threshold (≥ 50 trades), **update output mode** with a threshold filter, 30 s watermark on `event_timestamp`. Record the time the threshold was crossed and `detected_at`.
 - **Check:**
-  - [x] p95 reported for `account_burst` and `fat_finger`; target < 5 s. Measured to the alert's Kafka timestamp, not `detected_at` (D4); see Results
+  - [x] The grader reports p95 per rule, measured to the alert's Kafka timestamp, not `detected_at` (D4). Whether it is under 5 s is a question for the [load test](production-design.md#4-what-each-environment-can-prove)
 
 ### Q2. How much recall does tumbling lose at window boundaries? (window decision)
 - **Build:** a minimal grading script: reads `fx.alerts` + `fx.trades.ground_truth`, matches on same `anomaly_type` + `scope_key` + overlapping windows, prints precision and recall per `anomaly_type`. Run `account_burst` twice on the same data: tumbling (10 s) and sliding (10 s / 2 s).
@@ -204,23 +204,15 @@ Surprises and measured numbers (latency, precision/recall, state size, threshold
 ### Results (spike run, 2026-10-27)
 
 **Setup:**
-- One laptop, default Spark `local[*]`, `spark.sql.shuffle.partitions = 6`, as-fast-as-possible trigger.
+- Local stack, used to check correctness only. Timings measured on a development machine were removed on 2026-12-30: they say nothing about production ([why](production-design.md#4-what-each-environment-can-prove)).
 - Run 1: 5 min at ~490 trades/s with default injection rates.
 - Run 2: 6 min at ~590 trades/s with `--account-burst-per-min 6 --fat-finger-per-min 6`. Two detectors (tumbling v1, sliding v2) and the producer ran side by side.
-- Grader: `make grade`, with `--since` to measure latency only on live data.
+- Grader: `make grade`. `--since` limits latency to live data, for use in the load test.
 
-**Q1 latency** (trade's Kafka timestamp → alert's Kafka timestamp, first emission):
-
-| Run | `fat_finger` p95 | `account_burst` p95 | Alert arrival − `detected_at`, p95 |
-|---|---|---|---|
-| Run 1, one detector | 671 ms | 1,331 ms | 370 / 715 ms |
-| Run 2, sliding v2, two JVMs + producer competing | 1,967 ms | 3,758 ms | 1,859 / 4,077 ms |
-| Run 2, tumbling v1 with `kill -9` of its JVM mid-run | 29.4 s | 19.6 s (max 37.8 s) | n/a |
-
-- **The ADR-005 assumption holds.** Spark meets p95 < 5 s for both kinds of rule. Headroom shrinks when the laptop is shared (run 2), and the third row is the cost of a crash.
-- **`detected_at` understates latency by the batch duration,** as predicted in D4. In run 2 that gap (~4 s) is nearly the whole latency.
-- **A crash costs latency, not data.** The driver exited ~11 s after its JVM died; restarted from the checkpoint, the alerts arrived late (max 37.8 s) but none were lost. This is the durability-vs-availability point from the design review, now measured.
-- Batches took 0.3–0.7 s in run 1 and 1.3–2.3 s in run 2.
+**Q1 latency:** what the runs showed about the design, without the timings:
+- **`detected_at` understates latency by the batch duration,** as predicted in D4. Measure to the alert's Kafka timestamp.
+- **A crash costs latency, not data.** Restarted from the checkpoint, the alerts arrived late but none were lost. This is the durability-vs-availability point from the design review: if restart time breaks the target, run a standby copy.
+- **Whether Spark meets p95 < 5 s is still open.** It needs the load test at the production rate.
 
 **Q2 precision/recall, and tumbling vs sliding** (run 1 + run 2 data):
 
@@ -259,7 +251,7 @@ Surprises and measured numbers (latency, precision/recall, state size, threshold
 
 - **Why:** a backtest is only useful if it reproduces live. With the watermark alone, which trades count depends on batch boundaries, so detector downtime, a restart or a replay all change the answer. Judging each trade by its own arrival lag gives the same answer every time. The watermark stays, only to evict old windows from state.
 - **Not freshness vs completeness:** dropping trades > 30 s late from the stream was already decided (the watermark did it). This choice only makes the drop deterministic. Completeness comes from the Lambda side: the batch model recounts with late trades included (C5), and reconciling it against `fx.alerts` (Phase 4) finds the bursts the stream missed.
-- **Rerun (rule_version 3, fresh 6-minute run, 2026-10-28):** live then replay from earliest. The replay read all 235,085 trades in one batch, the case that failed before. `fat_finger` 97 = 97 ids, `account_burst` 650 = 650 ids, 0 only-live, 0 only-replay. Recall unchanged (fat_finger 41/44, account_burst 28/28); p95 latency 896 ms / 1,659 ms.
+- **Rerun (rule_version 3, fresh 6-minute run, 2026-10-28):** live then replay from earliest. The replay read all 235,085 trades in one batch, the case that failed before. `fat_finger` 97 = 97 ids, `account_burst` 650 = 650 ids, 0 only-live, 0 only-replay. Recall unchanged (fat_finger 41/44, account_burst 28/28).
 
 **Smaller surprises:**
 - `collect()` returns naive datetimes in the machine's local zone, whatever the Spark session time zone is.
@@ -272,5 +264,5 @@ Surprises and measured numbers (latency, precision/recall, state size, threshold
 - [x] ADR-005 written
 - [x] ADR-006 written and accepted
 - [x] Alert schema defined
-- [x] Latency measured against the 5 s target (met here; missed in Phase 4 with the whole stack on one laptop)
+- [ ] p95 < 5 s shown in a production-like load test
 - [x] Precision/recall reported for the implemented rules

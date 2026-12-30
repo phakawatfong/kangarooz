@@ -23,7 +23,7 @@
 4. **Rules are data with a version**, so they change without a redeploy.
 
 **Where they differ:** Razorpay's detector does read baselines from its analytics database while running. That works with a
-highly available ClickHouse. Our lake is a single-node Postgres catalog plus Garage, so the same choice would make alerts
+highly available ClickHouse. Our lake is built for analysts and may be down for maintenance, so the same choice would make alerts
 only as reliable as the lake.
 
 **Regulation:** for firms doing algorithmic trading, [RTS 6 Article 16(5)](https://www.legislation.gov.uk/eur/2017/589/article/16)
@@ -66,7 +66,7 @@ B, C and D alert above `expected + 5 × sqrt(expected)`.
 |---|---|---|
 | Alerts p95 < 5 s | Keep Spark micro-batches; the detector uses a baseline held in memory | Flink: nothing here needs lower latency yet |
 | Alerts keep working when the lake is down | Baseline job **publishes** to `fx.baselines`; the detector never queries the lake | Live lookup in the analytics database (Razorpay) |
-| One laptop, one operator (C1, C3) | Reuse Redpanda | Feature store, Cassandra or Redis |
+| Small team (C3): few systems to run | Reuse the event log | A feature store or key-value store, until many services need the same baselines |
 | Replay gives (almost) the same alerts (C8) | Each baseline has a version and start time; a window uses the one valid at `window_start`. Keep versions as long as trades: a [compacted topic](https://docs.confluent.io/kafka/design/log_compaction.html) would delete old ones | Always using the latest value |
 | A bad baseline must not break alerts | Check before publishing; use the median; keep the last good one; alert on its age | |
 | Few, explainable alerts | `baseline` and `threshold` are already in the alert contract; cooldown in the notifier | ML models: out of scope, and hard to explain |
@@ -102,9 +102,9 @@ earns its place when jobs depend on each other, need backfills, or have more tha
 
 ## 4. Open risks to settle in a spike
 
-1. **Can Spark do D in under 5 s?** It needs a per-user count and a market total for the same unfinished window. The spike tries
-   counting each trade under two keys and joining them in `foreachBatch`. This is the biggest unknown.
-2. **Latency is already over target** on a shared laptop (17.2 s p95 for `account_burst`). Better baselines don't fix that.
+1. **Can Spark do D on unfinished windows?** *Settled in QA1: yes, and correctly.* It needs a per-user count and a market total for the same unfinished window. The spike tries
+   counting each trade under two keys and joining them in `foreachBatch`.
+2. **Latency is unproven.** Only a [load test](production-design.md#4-what-each-environment-can-prove) at the production rate can show p95 < 5 s.
 3. **One message per baseline version** makes a switch all-or-nothing and is small for 1,000 users. It won't scale to
    millions of users, which would need one record per user plus a "version complete" marker.
 

@@ -77,10 +77,12 @@ the detector would be graded with its own answers.
 
 ## 5. Sizing (from the Week 1 sizing card)
 
+This is the development rate. For production volumes, see [production design](production-design.md#2-size-it-from-the-requirements).
+
 | # | Number | Assumption | → Decision |
 |---|---|---|---|
 | 1 | ~150 B/message | 7 Avro fields + 5 B header + key + record overhead | Message size isn't a constraint |
-| 2 | 58.5 KB/s sustained · 2.34 MB/s burst | 500/s dev rate, 20k/s bursts | **One broker is enough**; throughput isn't the bottleneck |
+| 2 | 58.5 KB/s sustained · 2.34 MB/s burst | 500/s dev rate, 20k/s bursts | Throughput isn't the bottleneck, so production runs 3 brokers **for safety, not speed** |
 | 3 | ~15 GB/day → ~105 GB / 7 days | 95% sustained, 5% burst | Bursts are ~2/3 of disk; **24 h retention in dev** + compression |
 | 4 | 6 partitions | Throughput needs 1 (~10 MB/s per partition) | Count driven by **Spark parallelism**, room to grow |
 | 5 | ~150 GB/month in DuckLake | Parquet ~3× vs Avro | **DuckLake has no retention** → dev cleanup policy needed |

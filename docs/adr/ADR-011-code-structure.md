@@ -10,7 +10,7 @@ Status: Accepted    Date: 2026-12-26    Owner: Kids
 
 **A contributor should find the code for one part of the system without knowing the tools first, and someone who knows SQL but not Python should be able to change a transformation.**
 
-Constraints that apply: C1 (one laptop), C3 (one operator), and ADR-001 (the alert path and the lake path stay separate). Before this change the detector imported the lakehouse package just to start Spark.
+Constraints that apply: C3 (small operations team), and ADR-001 (the alert path and the lake path stay separate). Before this change the detector imported the lakehouse package just to start Spark.
 
 ## 2. Alternatives considered
 
