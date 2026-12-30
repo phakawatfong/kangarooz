@@ -58,7 +58,7 @@ Known gotchas:
 - [x] Kill and restart the Spark job → resumes from checkpoint, no lost trades
 - [x] A separate DuckDB process can query bronze/silver
 - [x] Storage endpoint + credentials come only from env/config (S3 switch = config change, ADR-004)
-- [ ] Optional: Superset → DuckDB/DuckLake connection (skipped)
+- [x] Optional: BI tool → DuckLake connection (skipped here; done in Phase 4 with Metabase)
 
 ## Spike results (2026-10-18)
 
@@ -89,7 +89,7 @@ A replayed Spark batch is a no-op, so each Kafka offset lands exactly once. That
 - Inlining doesn't help at this rate. Raising the limit to ~15k would cost ~24 s per batch at the ~1.6 ms/row measured for inlined writes (inferred, not run).
 - Projected for a day: ~17k batches → ~35k files of ~1 MB for bronze + silver, against the 128 MB–1 GB target. **A compaction job is required at the production rate.**
 
-**Compaction (`make compact`, `lakehouse/compact.py`).** Merge files below 128 MB (`ducklake_merge_adjacent_files`, `max_file_size`), expire snapshots past the time-travel window, delete the replaced files.
+**Compaction (`make compact`, `app/tools/compact_lake.py`).** Merge files below 128 MB (`ducklake_merge_adjacent_files`, `max_file_size`), expire snapshots past the time-travel window, delete the replaced files.
 - On the 3,000/s data: 103 bronze files → 1 file of 105.6 MB in 5.6 s (silver the same). Cleanup took the bucket from 209 objects to 3. `lake-verify` still passed.
 - Next to a live stream at ~2,800/s: six merges 15 s apart, all committed; the stream had no errors or replays; `lake-verify` passed.
 - Without `max_file_size`, each merge rewrote the growing big file (105.6 → 122.5 MB, 8–14 s per merge): write amplification. With it, files at 128 MB are left alone and a run against the live stream took 0.4 s.
@@ -119,7 +119,7 @@ All columns `NOT NULL`. DuckLake has no PK/UNIQUE constraints, so uniqueness com
 ## Known issues
 - **Credential leak in errors:** a failed DuckDB attach prints the full Postgres DSN, password included, so any log that captures a failed connect leaks it. Fix: keep the password out of `F1_LAKE_CATALOG` (separate secret or `PGPASSWORD`), or redact connect errors.
 - **Unprofiled inlined-write cost:** ~1.6 ms per inlined row is measured end to end but not profiled (assumed per-row inserts into Postgres).
-- **`fx_producer.verify` reads only the first 5,000 messages,** so its partition-spread check is misleading.
+- **`make verify` reads only the first 5,000 messages,** so its partition-spread check is misleading.
 - **Silver anti-join scans all of silver:** `trade_id` is a random UUID, so file statistics can't prune. Planned fix: bound the anti-join to the batch's min–max `event_timestamp` (exact, since a duplicate carries the same `event_timestamp`); compaction should sort by `event_timestamp`. Measure anti-join time vs silver size.
 
 ## Exit criteria

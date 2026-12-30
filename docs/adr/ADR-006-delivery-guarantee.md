@@ -1,6 +1,6 @@
 # ADR-006: Alert delivery — at-least-once + dedupe on `alert_id`
 
-Status: Proposed    Date: 2026-10-28    Owner: Kids
+Status: Accepted 2026-12-30    Date: 2026-10-28    Owner: Kids
 
 ## Decision
 
@@ -9,7 +9,7 @@ Status: Proposed    Date: 2026-10-28    Owner: Kids
 - **One identity per alert:** `alert_id = sha256(anomaly_type | scope_key | window_start | rule_version)`, also the Kafka key of `fx.alerts`. Every duplicate of an alert carries the same id.
 - **Dedupe where the side effect happens:** the notifier keeps a store of sent `alert_id`s and skips repeats. `fx.alerts` and the lake keep every record.
 - **Send, then record:** the notifier sends first and writes the id to its store second, and passes `alert_id` as the idempotency key to receivers that accept one.
-- **Replays reproduce live:** window rules drop trades that arrived > 30 s after their event time, judged per record, so a replay with the same `rule_version` emits the same set of ids. A new `rule_version` emits new ids.
+- **Replays reproduce live:** window rules drop trades that arrived > 30 s after their event time, judged per record, so a replay with the same `rule_version` emits the same set of ids. A new `rule_version` emits new ids. **Accepted exception:** with the market-relative `account_burst` rule in [ADR-012](ADR-012-alert-baselines.md), a replay never adds an id, but may miss a few that fired mid-window (2 of 550 in an offline test; limit 1%).
 
 **In one line: not every anomaly is guaranteed to be found, but every alert found is guaranteed to be sent.**
 

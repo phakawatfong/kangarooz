@@ -1,6 +1,6 @@
 # Phase 3 — Stream Processing & Alerts (Week 3)
 
-**Status:** spike done (Q0–Q3 answered) · ADR-006 next · **DDIA:** Ch 11
+**Status:** spike done (Q0–Q3 answered) · ADR-006 accepted · better baselines continue in [phase 4, M5](phase-4-batch-serving-reconciliation.md#spike-alert-baselines-m5) · **DDIA:** Ch 11
 
 ## Goal
 Turn the trade stream into real-time alerts (Kappa path) within p95 < 5 s.
@@ -44,7 +44,7 @@ The first two judge one trade at a time. The last two judge a group of trades in
 
 **Window type: tumbling first** (decided 2026-10-26). Each trade lands in one window, so one alert per window per key, and 5× less state than a 10 s window sliding every 2 s. Known risk, the **boundary problem**: a burst that straddles a window boundary is split, and each half may miss the threshold. With the injected patterns the loss should be small (an account burst at 10 trades/s splits at worst 50/50, right at the threshold; volume bursts over 20 s always cover a full window), but it must be measured: run the same data with tumbling and with sliding (10 s / 2 s) and compare recall, alert count and state size. Switch to sliding if the recall loss matters. Session windows (one window per burst, closed after an inactivity gap) are a third option.
 
-Option to evaluate: compute baselines in DuckDB from silver every few minutes and broadcast them to the stream, instead of maintaining them as streaming state.
+Option to evaluate: compute baselines in DuckDB from silver every few minutes and broadcast them to the stream, instead of maintaining them as streaming state. **Now proposed in [ADR-012](../adr/ADR-012-alert-baselines.md).** It also found that a per-user baseline alone is not enough: the rule must know how busy the whole market is.
 
 ## Design findings to resolve in the spike
 
@@ -58,7 +58,7 @@ Option to evaluate: compute baselines in DuckDB from silver every few minutes an
 
 ## Decisions (ADRs)
 - [ADR-005](../adr/ADR-005-stream-engine.md) Stream engine: Spark Structured Streaming — Accepted
-- [ADR-006](../adr/ADR-006-delivery-guarantee.md) Delivery guarantee: at-least-once + dedupe on `alert_id` — Proposed
+- [ADR-006](../adr/ADR-006-delivery-guarantee.md) Delivery guarantee: at-least-once + dedupe on `alert_id` — Accepted
 
 ## Spike design decisions (design session, 2026-10-27)
 
@@ -81,7 +81,7 @@ Decided before any spike code. Each decision gives how the mechanism works, the 
 
 | | **Native** ✅ | Python UDF decode + `foreachBatch` producer |
 |---|---|---|
-| Codec | Spark's Avro mapping, pinned by one test that decodes Spark's bytes with `contract.avro_codec` | `contract.avro_codec` everywhere |
+| Codec | Spark's Avro mapping, pinned by one test that decodes Spark's bytes with `contracts.message_format` | `contracts.message_format` everywhere |
 | Data path | Rows stay in the JVM | Every row crosses JVM ↔ Python: fine at 500 tps, costly at 5k |
 | Producing | Spark's Kafka sink: retries and flushing built in, at-least-once | Our own producer: flush, delivery errors, collect to the driver |
 | Cost | One more jar (`spark-avro`) | More code that we own |
@@ -152,7 +152,7 @@ Record p95 for the default trigger and for 1 s, to know what the SLA costs in CP
   - Rough numbers (a day ≈ 10⁵ s): ~0.75 MB/s, ~75 GB/day on the broker. That's a retention sizing item, not a failure.
   - 5,000 trades/s over 6 partitions ≈ 830 msg/s each.
   - Window state is ~5k rows (~0.5 MB).
-  - The first throughput limit in the system is the lake sink's silver dedupe scan (the `ponytail:` comment in `lake.py`).
+  - The first throughput limit in the system is the lake sink's silver dedupe scan (the `ponytail:` comment in `lake_ingest/land_batch.py`).
 - **The detector's real gap is availability: it's a single point of failure.**
   - **Durability:** the checkpoint goes to object storage, and a supervisor restarts the process.
   - **Health:** checked by **progress** (time since the last batch, or consumer lag), not "is the process alive". A stuck query passes a liveness check.
@@ -171,7 +171,7 @@ Record p95 for the default trigger and for 1 s, to know what the SLA costs in CP
 ### Q0. End-to-end path (sanity check)
 - **Build:** `fat_finger` with a fixed threshold (`base_amount` > 20× a fixed per-pair typical amount). Schema → topic → one alert per injected fat-finger trade.
 - **Check:**
-  - [x] Alerts appear in `fx.alerts`, decodable via the registry, with all contract fields filled (the grader decodes every alert with the registry's deserializer; `test_detector.py` pins that Spark's `to_avro` bytes decode with `contract.avro_codec`)
+  - [x] Alerts appear in `fx.alerts`, decodable via the registry, with all contract fields filled (the grader decodes every alert with the registry's deserializer; `test_detector.py` pins that Spark's `to_avro` bytes decode with `contracts.message_format`)
 
 ### Q1. Can Spark hold p95 < 5 s for a window rule? (ADR-005 assumption)
 - **Build:** `account_burst`: 10 s tumbling window per `user_id`, fixed threshold (≥ 50 trades), **update output mode** with a threshold filter, 30 s watermark on `event_timestamp`. Record the time the threshold was crossed and `detected_at`.
@@ -270,7 +270,7 @@ Surprises and measured numbers (latency, precision/recall, state size, threshold
 
 ## Exit criteria
 - [x] ADR-005 written
-- [ ] ADR-006 written
+- [x] ADR-006 written and accepted
 - [x] Alert schema defined
-- [x] Latency measured against the 5 s target
+- [x] Latency measured against the 5 s target (met here; missed in Phase 4 with the whole stack on one laptop)
 - [x] Precision/recall reported for the implemented rules

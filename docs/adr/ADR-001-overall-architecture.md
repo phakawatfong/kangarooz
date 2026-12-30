@@ -31,6 +31,10 @@ Topic names in the diagram map to the build: `event_topic` = `fx.trades`, `anoma
   - a speed view, computed as an incremental micro-batch over recent raw events, gives fresh, approximate results
   - results are served by use case: reports read batch; freshness dashboards and the real-time app read speed
 
+**What is built (2026-12-30):** both paths, up to alerts in Kafka and one gold table with a dashboard. Not built: `notifier-worker`, `anomaly_event`, the speed view and reconciliation.
+
+**Proposed refinement:** [ADR-012](ADR-012-alert-baselines.md) lets the batch side publish baselines that the alert path uses. Alerts still don't wait for the lake or query it.
+
 ## 1. Driving requirements
 - Alerts: p95 under 5 s
 - Analytics freshness: ~60 s

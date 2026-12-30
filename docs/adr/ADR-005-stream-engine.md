@@ -15,7 +15,15 @@ Must-haves (both Spark and Flink pass):
 - Durable state + recovery (checkpoints)
 - Replay from Kafka offsets (Kappa backtests, C8)
 
-Spark meeting p95 < 5 s is an assumption, to be measured in the Phase 3 spike (trade → alert).
+Spark meeting p95 < 5 s was an assumption when this was decided. Measured since, for `account_burst` at about 500 trades/s:
+
+| Running | p95 |
+|---|---|
+| Detector and producer only (Phase 3) | 1.3–1.7 s |
+| Detector and producer only (Phase 4) | 5.2 s |
+| The whole stack on one laptop (Phase 4) | 17.2 s |
+
+So it holds with resources to itself, but with little margin, and not when everything shares one laptop. The Phase 3 to Phase 4 difference is unexplained; the [M5 spike](../design/phase-4-batch-serving-reconciliation.md#spike-alert-baselines-m5) measures it again.
 
 ## 2. Alternatives considered
 
@@ -46,5 +54,5 @@ The DuckLake Spark connector is append-only and immature, so Spark writes throug
 
 - The SLA drops below ~1 s
 - Rules need event sequences, e.g. deposit → trade → withdraw within 10 min (CEP)
-- The Phase 3 spike shows Spark can't hold p95 < 5 s at the production rate
+- Spark can't hold p95 < 5 s at the production rate with its own CPU and memory, or can't run the market-relative rule in [ADR-012](ADR-012-alert-baselines.md)
 - A platform team that runs Flink becomes available

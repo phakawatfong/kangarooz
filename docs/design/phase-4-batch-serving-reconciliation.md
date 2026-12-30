@@ -1,6 +1,6 @@
 # Phase 4 — Batch Layer, Serving & Reconciliation (Week 4)
 
-**Status:** thin slice done (M3–M4); the rest waits · **DDIA:** Ch 10, 12
+**Status:** thin slice done (M3–M4) · alert baselines next (M5, [plan below](#spike-alert-baselines-m5)) · the rest waits · **DDIA:** Ch 10, 12
 
 ## Goal
 Build the Lambda analytics path and grade the detector against ground truth.
@@ -10,14 +10,15 @@ Build the Lambda analytics path and grade the detector against ground truth.
 - Fired alerts vs batch labels vs ground truth — what each one means.
 - Precision / recall using the Phase 1 matching rule; how much late data the stream missed.
 - Backtesting a rule change by replaying history (Kappa property).
-- Moving baselines for the rules deferred from Phase 3 (`price_spike`, `volume_burst`, and per-user `account_burst` to fix the whale false positives): keep them in streaming state, or compute them from silver and join them into the stream? The second couples the alert path to the batch path. `volume_burst` is also the hot-key example for ADR-008 (EUR/USD carries most trades).
+- Moving baselines for the rules deferred from Phase 3 (`price_spike`, `volume_burst`, and per-user `account_burst` to fix the whale false positives): keep them in streaming state, or compute them from silver? The second couples the alert path to the batch path. **Proposed answer:** slow facts from silver, published through Kafka; fast facts from the stream ([ADR-012](../adr/ADR-012-alert-baselines.md), [research](research-real-time-alerts.md)). `volume_burst` is also the hot-key example for ADR-008 (EUR/USD carries most trades).
 
 ## Open questions (design review, 2026-10-17)
 - Batch model and serving views read **silver** (deduplicated), never bronze.
 - Reconciliation measures the speed-vs-batch gap, i.e. how much late data the stream missed. What threshold would trigger widening the watermark?
 
 ## Decisions (ADRs)
-- ADR-007 Lambda drift + reconciliation design (+ batch scheduler: cron vs Dagster vs Airflow)
+- ADR-007 Lambda drift + reconciliation design (+ batch scheduler: cron vs Dagster vs Airflow). Not written. Until then the gold and baseline jobs run on simple timers: they don't depend on each other
+- [ADR-012](../adr/ADR-012-alert-baselines.md) Alert baselines: computed in batch, published to the stream — Proposed
 
 ## Thin slice (walking skeleton, M3–M4)
 
@@ -101,9 +102,61 @@ The rules are the same in both runs, so the difference is contention, not design
 
 **Known issue:** when a commit fails in `lake_ingest/land_batch.py`, the rollback that follows hides the original error (fixed in gold, not there).
 
-## Planned spike
-DuckDB batch job recomputing exact aggregates; reconciliation query; replay-based backtest of one rule.
+## Spike: alert baselines (M5)
+
+**Status:** plan, no code yet · tests [ADR-012](../adr/ADR-012-alert-baselines.md)
+
+**Purpose:** find out whether `account_burst` can compare a user with the whole market, on the real stack, without making alerts depend on the lake. Riskiest question first. **Stop when the checks pass.**
+
+**Pipeline**
+
+```
+fx.trades ──► detector: count per user + count for the whole market ──► fx.alerts
+                 ▲ latest baseline versions, in memory
+silver ──► baseline job (timer) ──► fx.baselines
+```
+
+### QA1. Can Spark compare a user with the market inside 5 s?
+Do this first, with a hand-made baseline and no batch job. If it fails, the rest is pointless.
+- **Build:** each trade counts twice, once for its user and once for the whole market, in the same `groupBy(window, key)`. `foreachBatch` then joins the users that changed with the market's row and the baseline, and writes the alerts to Kafka. No custom state. The join misses nothing: a user's count only rises when the user trades, and more market activity only raises the limit.
+- **Measure:** today's rule and the new one in the same session, detector and producer only. Phase 4 measured today's rule at 5.2 s p95 and Phase 3 at 1.3–1.7 s, so today's number is needed first.
+- **Check:**
+  - [ ] p95 < 5 s for `account_burst`, and no more than 1 s slower than today's rule in the same session
+  - **If it fails: stop, record it, and bring the options back** (custom state, a simpler rule, Flink)
+
+### QA2. Are the alerts worth reading?
+- **Build:** `services/baseline_builder/` with its SQL in `sql/`: silver → each user's median share of trades per 10 s window. It checks the result, then publishes one versioned message to `fx.baselines` (new Avro schema). `make baselines`, with `--every-sec` like `make gold`. Alerts fill the existing `baseline` field with the expected count.
+- **Check** (`make grade`, live, at least 30 min and 30 injected bursts):
+  - [ ] Precision ≥ 0.80 and recall ≥ 0.95. The offline test gave 0.99 and 1.00, so a much lower result needs an explanation
+
+### QA3. Does a replay still give the same alerts?
+- **Check,** replaying a run in which the baseline changed at least once:
+  - [ ] The replay adds no new `alert_id`
+  - [ ] At most 1% of live ids are missing from the replay (offline: 2 of 550)
+
+### QA4. Do alerts survive without the lake?
+- **Check:**
+  - [ ] Postgres and Garage stopped for 5 minutes: alerts keep arriving, on the last version
+  - [ ] Detector restarted while the lake is down: it reloads the baseline from Kafka
+  - [ ] Empty `fx.baselines`: the rule falls back to the flat limit and says so in the log
+
+### Starting values (tune only if a check fails)
+
+| Setting | Value | Why |
+|---|---|---|
+| Limit | `max(50, expected + 5 × √expected)` | As tested offline |
+| History | Last 60 min of silver, skipping the newest 2 min | Short, so a demo can use it. The test learned from 30 min. The newest windows are still filling |
+| Refresh | Hourly; every 5 min in tests and the demo | Hourly is Uber Argos's interval |
+| `effective_from` | Publish time + 1 min | The version must arrive before the first window that uses it |
+| `fx.baselines` retention | 48 h, not compacted | Longer than the 24 h of `fx.trades`, so a replay finds its versions |
+
+### Deliberately not built
+`volume_burst`, `price_spike`, the notifier, per-hour baselines, a scheduler, a feature store. `volume_burst` can reuse the same topic later. `price_spike` can't: a price from minutes ago is already wrong, so its baseline belongs in the stream.
+
+## Later spike
+Reconciliation query; replay-based backtest of one rule. (The exact batch recompute is done, see M3.)
 
 ## Exit criteria
 - [ ] ADR-007 written
-- [ ] Precision/recall reported per anomaly type
+- [ ] ADR-012 accepted or rejected, from the M5 results
+- [ ] Precision/recall reported per anomaly type (done for `fat_finger` and `account_burst` in Phase 3; the other two rules aren't built)

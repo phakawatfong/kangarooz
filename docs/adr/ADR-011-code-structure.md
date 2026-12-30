@@ -38,7 +38,7 @@ Ingest and gold share the lake on purpose. In microservice terms that is a share
 
 1. Services can't pin different versions of a dependency, or be deployed alone.
 2. A change in `contracts/` reaches every service at once, with no versioned rollout inside the repo.
-3. File paths in the Phase 1–3 docs are out of date (mapping below).
+3. Commits and PRs from before the change use the old paths (mapping below).
 
 ## 5. What would change my mind
 

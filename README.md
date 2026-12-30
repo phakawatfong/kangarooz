@@ -13,8 +13,8 @@ The point is **architecture judgment**: every component is chosen deliberately a
 |---|---|---|---|
 | 1 | Wk 1 | Ingestion contract + synthetic producer | ✅ built · ADR-001 + ADR-002 accepted |
 | 2 | Wk 2 | Lakehouse storage (DuckLake, Garage, Postgres) | ✅ built · ADR-003 + ADR-004 accepted |
-| 3 | Wk 3 | Stream processing + alerts (Spark, Kappa) | ⬜ |
-| 4 | Wk 4 | Batch layer, serving, reconciliation (Lambda) | ⬜ |
+| 3 | Wk 3 | Stream processing + alerts (Spark, Kappa) | ✅ two rules built · ADR-005 + ADR-006 accepted |
+| 4 | Wk 4 | Batch layer, serving, reconciliation (Lambda) | 🟡 gold table + dashboard built · alert baselines next ([ADR-012](docs/adr/ADR-012-alert-baselines.md) proposed) |
 | 5 | Wk 5 | Partitioning, failure modes, OpenTofu | ⬜ |
 | 6 | Wk 6–8 | Cost/security, MCP, synthesis, demo | ⬜ |
 
@@ -72,6 +72,16 @@ F1_LAKE_INLINING_ROW_LIMIT=5000
 F1_LAKE_CATALOG="postgres:host=localhost port=15432 dbname=ducklake user=f1 password=${F1_PG_PASSWORD}"
 ```
 
+## Phase 3 quickstart (alerts)
+
+```bash
+make detect       # Spark: fx.trades -> fat_finger + account_burst -> fx.alerts
+make produce      # in a second terminal
+make grade        # precision, recall and p95 latency against the injected anomalies
+```
+
+Known limit: about 94% of `account_burst` alerts were false in the Phase 3 run, because the busiest users cross its flat limit all the time. [ADR-012](docs/adr/ADR-012-alert-baselines.md) proposes the fix.
+
 ## Phase 4 quickstart (gold + dashboard)
 
 ```bash
@@ -95,8 +105,8 @@ The whole demo, step by step: [docs/demo.md](docs/demo.md).
 ```
 docker-compose.yml        Redpanda (Kafka API + Schema Registry) + Console + topic init, Postgres, Garage, Metabase
 garage.toml               Garage single-node config (secrets come from .env)
-schemas/                  Avro contracts (source of truth): fx_trade, anomaly_episode
+schemas/                  Avro contracts (source of truth): fx_trade, fx_alert, anomaly_episode
 app/                      Python (uv) — one folder per service, plus contracts, connections and tools (see app/README.md)
-docs/design/              Design docs, one per phase
+docs/design/              Design docs, one per phase, plus research notes
 docs/adr/                 Architecture Decision Records
 ```

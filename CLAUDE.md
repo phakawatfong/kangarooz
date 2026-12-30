@@ -6,7 +6,7 @@ with the alternative it rejected. Code exists to prove a design, not to ship a p
 
 ## Architecture (the shape, not the tools)
 
-- **A1 Hybrid paths:** a streaming path for alerts (Kappa) and a recompute path for reports (Lambda). ADR-001.
+- **A1 Hybrid paths:** a streaming path for alerts (Kappa) and a recompute path for reports (Lambda). ADR-001. The alert path never queries the lake; baselines reach it through Kafka (ADR-012, proposed).
 - **A2 Log-first ingestion:** trade events in Redpanda are the source of truth. ADR-002.
 - **A3 Lakehouse on object storage:** bronze → silver → gold in DuckLake (Postgres catalog, Parquet on Garage/S3). ADR-003, ADR-004.
 - **A4 Single node, scale up:** Spark in local mode for streaming, DuckDB for all analytics SQL. ADR-005.
@@ -18,6 +18,7 @@ Requirements and the constraint → decision trace: `docs/design/00-overview.md`
 ## Where things are
 
 - `docs/design/phase-N-*.md` — one design doc per phase: questions, decisions, spike plan, results. **Source of truth.**
+- `docs/design/research-*.md` — background research that feeds an ADR.
 - `docs/adr/` — Architecture Decision Records.
 - `schemas/` — Avro contracts (source of truth for messages).
 - `app/services/<name>/` — one folder per running process: `trade_simulator`, `lake_ingest`, `alert_detector`, `gold_builder`, `dashboard`. SQL sits in the service's `sql/` folder.
@@ -44,7 +45,7 @@ Run everything through `make` (see `make help`): `up`, `register`, `produce`, `s
 
 ## Current goal
 
-**Finish the walking skeleton:** one thin example of every path, runnable as one demo.
+The walking skeleton (M1–M4) is done. **Now: make alerts worth reading** (M5), without making them depend on the lake.
 
 | Milestone | Status |
 |---|---|
@@ -52,8 +53,10 @@ Run everything through `make` (see `make help`): `up`, `register`, `produce`, `s
 | M2 Alerts (Phase 3 spike) | Done |
 | **M3 Gold batch** — `make gold`: silver → `gold_pair_minute` | Done |
 | **M4 Serving** — Metabase with one dashboard on `gold_pair_minute`, plus `docs/demo.md` | Done |
+| **M5 Alert baselines** — `account_burst` compares a user with the whole market (ADR-012) | Plan written, no code yet |
 
-Scope and checks for M3–M4: `docs/design/phase-4-batch-serving-reconciliation.md`, section "Thin slice".
+Scope and checks: `docs/design/phase-4-batch-serving-reconciliation.md`, sections "Thin slice" (M3–M4) and
+"Spike: alert baselines (M5)". In M5, answer QA1 (Spark latency) first; if it fails, stop and ask.
 
-**Not now:** speed view, reconciliation, scheduler choice (ADR-007), backtests, the other alert rules,
+**Not now:** speed view, reconciliation, scheduler choice (ADR-007), backtests, `price_spike` and `volume_burst`,
 notifier service, OpenTofu/AWS. Each comes back only when a design question needs it.

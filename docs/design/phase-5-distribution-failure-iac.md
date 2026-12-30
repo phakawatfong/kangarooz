@@ -7,7 +7,7 @@ Show the design survives scale and failure, and manage the platform as code.
 
 ## Questions to answer
 - Partitioning and keys at 100×: hot pairs, whales, consumer scaling, adding partitions.
-- Failure walkthrough: Spark dies mid-batch, broker down, Postgres catalog down, duplicate flood, schema change.
+- Failure walkthrough: Spark dies mid-batch, broker down, Postgres catalog down, duplicate flood, schema change, alert baselines old or wrong ([ADR-012](../adr/ADR-012-alert-baselines.md)).
 - OpenTofu layout: shared modules, `envs/local` vs `envs/aws`, remote state, secrets.
 
 ## Decisions (ADRs)
