@@ -2,7 +2,7 @@
 
 Status: Proposed (needs the spike in [phase 4](../design/phase-4-batch-serving-reconciliation.md#spike-alert-baselines-m5))    Date: 2026-12-30    Owner: Kids
 
-**Spike status (2026-12-30):** the rule raises the right alerts on a live stream and loses none in a crash. Learned baselines and the load test are still to come. See the [QA1 results](../design/phase-4-batch-serving-reconciliation.md#spike-alert-baselines-m5).
+**Spike status (2026-12-30):** the rule raises the right alerts on a live stream and loses none in a crash. With shares learned from silver, 109 of 110 alerts were real and all 78 bursts were caught, on simulated trades. Replay, a lake outage and the load test are still to come. See the [results](../design/phase-4-batch-serving-reconciliation.md#spike-alert-baselines-m5).
 
 ## Decision
 

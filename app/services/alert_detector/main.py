@@ -1,6 +1,7 @@
 """Spark detector (D1: its own process): fx.trades -> fat_finger + account_burst -> fx.alerts.
 
     uv run python -m services.alert_detector.main [--rule-version 1] [--slide "2 seconds"] [--trigger "1 second"]
+                                                [--baselines]
 
 Each rule is its own query with its own checkpoint under .checkpoints/detector/. Delete a rule's checkpoint to
 replay it from the earliest offset (Q3); a new --rule-version or --slide starts a fresh checkpoint by itself.
@@ -9,7 +10,6 @@ replay it from the earliest offset (Q3); a new --rule-version or --slide starts 
 from __future__ import annotations
 
 import argparse
-import json
 import time
 from pathlib import Path
 
@@ -18,10 +18,11 @@ from pyspark.sql.streaming import DataStreamWriter, StreamingQuery
 
 from connections.message_broker import KafkaConfig, registered_schema_id
 from connections.stream_engine import spark_session
-from contracts.message_format import ALERT_SCHEMA, TRADE_SCHEMA
-from contracts.topics import ALERTS_TOPIC, TRADES_TOPIC
+from contracts.message_format import ALERT_SCHEMA, BASELINE_SCHEMA, TRADE_SCHEMA
+from contracts.topics import ALERTS_TOPIC, BASELINES_TOPIC, TRADES_TOPIC
 from logs import setup_logging
 
+from .baselines import BaselineReader, share_rows
 from .rules import (account_burst, account_burst_vs_market, decode_trades, fat_finger, to_kafka,
                     user_and_market_counts)
 
@@ -47,19 +48,19 @@ def main() -> None:
     parser.add_argument("--rule-version", type=int, default=1)
     parser.add_argument("--slide", help='account_burst slide, e.g. "2 seconds"; omit for tumbling')
     parser.add_argument("--trigger", help='processing-time trigger, e.g. "1 second"; omit for as-fast-as-possible (D5)')
-    parser.add_argument("--shares", type=Path, help="QA1 spike: JSON file {user_id: usual share of all trades}; "
-                                                    "compares account_burst with the market (ADR-012)")
+    parser.add_argument("--baselines", action="store_true",
+                        help="account_burst compares each user with the market, using the shares in fx.baselines (ADR-012)")
     args = parser.parse_args()
-    if args.shares and args.slide:
-        parser.error("--shares works with tumbling windows only")
+    if args.baselines and args.slide:
+        parser.error("--baselines works with tumbling windows only")
     setup_logging()
     kafka_config = KafkaConfig.from_env()
     trade_schema_id = registered_schema_id(kafka_config, TRADES_TOPIC, TRADE_SCHEMA)
     alert_schema_id = registered_schema_id(kafka_config, ALERTS_TOPIC, ALERT_SCHEMA)
 
     spark = spark_session("f1-detector")
-    # The default 200 shuffle partitions = 200 state-store tasks per micro-batch, which costs latency for no
-    # parallelism on a laptop. Fixed by the first run: Spark stores it in the checkpoint.
+    # Each shuffle partition saves its state in every micro-batch, and the default 200 is far more than this volume
+    # needs. The load test sets the production value. Fixed by the first run: Spark stores it in the checkpoint.
     spark.conf.set("spark.sql.shuffle.partitions", 6)
     trades = decode_trades(spark.readStream.format("kafka")
                            .option("kafka.bootstrap.servers", kafka_config.bootstrap_servers)
@@ -83,15 +84,28 @@ def main() -> None:
     def alerts_writer(alerts: DataFrame) -> DataStreamWriter:
         return to_kafka(alerts, alert_schema_id).writeStream.format("kafka").options(**to_alerts_topic)
 
-    def market_writer(shares: DataFrame) -> DataStreamWriter:
+    def market_writer(baselines: BaselineReader) -> DataStreamWriter:
+        def shares_table() -> DataFrame:
+            versions = baselines.versions
+            print(f"baselines: {len(versions)} versions, newest effective from {versions[-1]['effective_from']}"
+                  if versions else "baselines: none published yet, using the flat limit", flush=True)
+            return spark.createDataFrame(share_rows(versions), "user_id string, share double, valid_from timestamp, "
+                                                               "valid_until timestamp").cache()
+
+        shares = shares_table()
+
         def send_alerts(counts: DataFrame, _batch_id: int) -> None:
+            nonlocal shares
+            if baselines.fetch_new():
+                shares.unpersist()
+                shares = shares_table()
             alerts = account_burst_vs_market(counts, shares, args.rule_version)
             to_kafka(alerts, alert_schema_id).write.format("kafka").options(**to_alerts_topic).save()
         return user_and_market_counts(trades).writeStream.foreachBatch(send_alerts)
 
-    if args.shares:
-        rows = list(json.loads(args.shares.read_text()).items())
-        account_burst_writer = market_writer(spark.createDataFrame(rows, "user_id string, share double"))
+    if args.baselines:
+        baseline_schema_id = registered_schema_id(kafka_config, BASELINES_TOPIC, BASELINE_SCHEMA)
+        account_burst_writer = market_writer(BaselineReader(kafka_config, baseline_schema_id))
     else:
         account_burst_writer = alerts_writer(account_burst(trades, args.rule_version, args.slide))
 

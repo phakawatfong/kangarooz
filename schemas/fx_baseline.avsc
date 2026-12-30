@@ -1,0 +1,13 @@
+{
+  "type": "record",
+  "name": "FxBaseline",
+  "namespace": "f1.fx",
+  "doc": "One complete version of what is normal, learned from silver (ADR-012). One message holds the whole version, so a reader switches all at once or not at all.",
+  "fields": [
+    {"name": "effective_from", "type": {"type": "long", "logicalType": "timestamp-millis"}, "doc": "Names the version. It applies to windows that start at or after this time, until the next version's effective_from. Set after the publish time, so it arrives before it applies."},
+    {"name": "computed_at", "type": {"type": "long", "logicalType": "timestamp-millis"}},
+    {"name": "history_start", "type": {"type": "long", "logicalType": "timestamp-millis"}, "doc": "The trades it was learned from, by event time."},
+    {"name": "history_end", "type": {"type": "long", "logicalType": "timestamp-millis"}},
+    {"name": "user_share", "type": {"type": "map", "values": "double"}, "doc": "user_id -> usual share of all trades (0 to 1). A user who is missing has no usual share: use the flat limit."}
+  ]
+}

@@ -22,12 +22,12 @@ Requirements and the constraint → decision trace: `docs/design/00-overview.md`
 - `docs/design/research-*.md` — background research that feeds an ADR.
 - `docs/adr/` — Architecture Decision Records.
 - `schemas/` — Avro contracts (source of truth for messages).
-- `app/services/<name>/` — one folder per running process: `trade_simulator`, `lake_ingest`, `alert_detector`, `gold_builder`, `dashboard`. SQL sits in the service's `sql/` folder.
+- `app/services/<name>/` — one folder per running process: `trade_simulator`, `lake_ingest`, `alert_detector`, `gold_builder`, `baseline_builder`, `dashboard`. SQL sits in the service's `sql/` folder.
 - `app/contracts` (topics, message format), `app/connections` (broker, lake, stream engine), `app/tools` (checks, grading, maintenance), `app/tests`. See `app/README.md`.
 - `private/` — the owner's private notes. **Never read, edit or reference it.**
 
 Run everything through `make` (see `make help`): `up`, `register`, `produce`, `stream`, `detect`, `grade`,
-`lake-verify`, `gold`, `dashboard`, `compact`, `lake-ui`, `test`. Existing targets must keep working.
+`lake-verify`, `gold`, `baselines`, `dashboard`, `compact`, `lake-ui`, `test`. Existing targets must keep working.
 
 ## Working rules
 
@@ -56,7 +56,7 @@ The walking skeleton (M1–M4) is done. **Now: make alerts worth reading** (M5),
 | M2 Alerts (Phase 3 spike) | Done |
 | **M3 Gold batch** — `make gold`: silver → `gold_pair_minute` | Done |
 | **M4 Serving** — Metabase with one dashboard on `gold_pair_minute`, plus `docs/demo.md` | Done |
-| **M5 Alert baselines** — `account_burst` compares a user with the whole market (ADR-012) | QA1 done: the rule is correct on a live stream. QA2 next |
+| **M5 Alert baselines** — `account_burst` compares a user with the whole market (ADR-012) | QA1 and QA2 done: 99% of alerts are real on simulated trades. QA3 next |
 
 Scope and checks: `docs/design/phase-4-batch-serving-reconciliation.md`, sections "Thin slice" (M3–M4) and
 "Spike: alert baselines (M5)". Work through QA1–QA4 in order; if one fails, stop and ask.

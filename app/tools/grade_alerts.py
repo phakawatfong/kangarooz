@@ -2,7 +2,7 @@
 
     uv run python -m tools.grade_alerts [--rule-version 1]
 
-Reads all of fx.alerts, fx.trades.ground_truth and fx.trades, so grade a fresh run (`make reset` first).
+Reads all of fx.alerts, fx.trades.ground_truth and fx.trades. Grade a fresh run (`make reset` first), or pass --since.
 Latency (D4): the triggering trade's Kafka timestamp -> the alert's Kafka timestamp (first emission).
 """
 
@@ -138,19 +138,21 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--rule-version", type=int, default=1)
     parser.add_argument("--since", type=datetime.fromisoformat,
-                        help="latency only for trades that arrived after this (e.g. 2026-10-27T01:05+07:00): "
-                             "skips backlog catch-up, which measures replay speed, not latency")
+                        help="grade only alerts, episodes and latency from this time on (e.g. 2026-10-27T01:05+07:00): "
+                             "skips older runs and backlog catch-up")
     args = parser.parse_args()
     since_ms = int(args.since.timestamp() * 1000) if args.since else 0
 
     kafka_config = KafkaConfig.from_env()
     alert_records = read_topic(kafka_config, ALERTS_TOPIC)
-    episodes = [episode for episode, _ in read_topic(kafka_config, GROUND_TRUTH_TOPIC)]
+    episodes = [episode for episode, _ in read_topic(kafka_config, GROUND_TRUTH_TOPIC)
+                if episode["start_time"].timestamp() * 1000 >= since_ms]
     trades = read_topic(kafka_config, TRADES_TOPIC)
     print(f"read {len(alert_records)} alert records, {len(episodes)} episodes, {len(trades)} trades")
     print_id_counts(alert_records)
 
-    first = first_emissions(alert_records, args.rule_version)
+    first = [(alert, arrived) for alert, arrived in first_emissions(alert_records, args.rule_version)
+             if alert["window_start"].timestamp() * 1000 >= since_ms]
     alerts = [alert for alert, _ in first]
     print(f"\n== rule_version {args.rule_version}: {len(alerts)} distinct alerts")
     print_precision_recall(alerts, episodes)

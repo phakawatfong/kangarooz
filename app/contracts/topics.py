@@ -3,6 +3,7 @@
 TRADES_TOPIC = "fx.trades"
 GROUND_TRUTH_TOPIC = "fx.trades.ground_truth"
 ALERTS_TOPIC = "fx.alerts"
+BASELINES_TOPIC = "fx.baselines"
 
 
 def value_subject(topic: str) -> str:

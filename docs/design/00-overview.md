@@ -104,27 +104,27 @@ flowchart LR
     ANOM[("anomaly_event")]
     BATCH["gold_builder (DuckDB SQL)<br>gold_pair_minute: exact, incl. late trades"]
     SPEED["speed view<br>(incremental micro-batch)"]
-    BASE["baseline_builder<br>usual share per user"]
+    BASE["baseline_builder (DuckDB SQL)<br>usual share per user"]
   end
   MQ -->|fx.trades| SINK --> LAKE
   MQ -.->|fx.alerts| ANOM
   LAKE --> BATCH
   LAKE -.-> SPEED
-  LAKE -.-> BASE
-  BASE -.->|fx.baselines| MQ
-  MQ -.->|fx.baselines| DET
+  LAKE --> BASE
+  BASE -->|fx.baselines| MQ
+  MQ -->|fx.baselines| DET
   ANOM -.-> BATCH
   BATCH --> BI["Metabase (DuckDB inside)<br>dashboard for analysts"]
   SPEED -.-> SS["serving speed"] -.-> RT["freshness dashboards / real-time app"]
 
   classDef planned stroke-dasharray: 5 5
-  class DB,NOT,AL,ANOM,SPEED,SS,RT,BASE planned
+  class DB,NOT,AL,ANOM,SPEED,SS,RT planned
 ```
 
 Why each box exists: [production design](production-design.md). Solid boxes and arrows are built (Phases 1–4, thin slice). Dashed ones are designed but not built yet.
 
 - **Alert path (Kappa):** the `alert_detector` reads `fx.trades` and writes `fx.alerts`, keyed by a deterministic `alert_id`. The `notifier` is designed but not built; it would dedupe on `alert_id` and apply a cooldown. Rule changes are backtested by replaying the log with a new `rule_version`.
-- **Alert baselines (proposed, [ADR-012](../adr/ADR-012-alert-baselines.md)):** a batch job learns each user's usual share of trades from silver and publishes it to `fx.baselines`. The detector never queries the lake, so alerts keep working without it.
+- **Alert baselines (proposed, [ADR-012](../adr/ADR-012-alert-baselines.md)):** a batch job learns each user's usual share of trades from silver and publishes it to `fx.baselines`. The detector never queries the lake. Built as a spike, switched on with `--baselines`; the flat limit is still the default.
 - **Rule evaluation (offline):** the `grader` scores the rules' alerts against the simulator's ground-truth labels (precision, recall, p95 latency). It is a measuring tool, not part of the alert path.
 - **Analytics path (Lambda):** raw trades land as an immutable record, and a batch model recomputes exact results (late trades included). Landing the alerts too, and a speed view with fresh, approximate results, are designed but not built.
 - **Serving by use case:** reports read batch (exact, stale until the next run). Freshness dashboards and the real-time app would read speed (fresh, approximate).
@@ -137,7 +137,7 @@ Why each box exists: [production design](production-design.md). Solid boxes and 
 | Kafka → bronze + silver | Every 5 s, both in one transaction |
 | Silver → gold | `make gold`, once or every 30 s |
 | Kafka → alerts | Continuous |
-| Silver → baselines (planned) | Hourly |
+| Silver → baselines | `make baselines`, once or hourly |
 | Compaction | `make compact`, by hand or on a timer |
 
 - **Production note:** trades originate in an OLTP service and reach the log via a transactional outbox (known improvement). The build is log-first, so it has no dual write.

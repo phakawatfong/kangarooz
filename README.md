@@ -81,7 +81,14 @@ make produce      # in a second terminal
 make grade        # precision and recall against the injected anomalies
 ```
 
-Known limit: about 94% of `account_burst` alerts were false in the Phase 3 run, because the busiest users cross its flat limit all the time. [ADR-012](docs/adr/ADR-012-alert-baselines.md) proposes the fix.
+Known limit: about 94% of `account_burst` alerts were false in the Phase 3 run, because the busiest users cross its flat limit all the time. [ADR-012](docs/adr/ADR-012-alert-baselines.md) proposes the fix: compare each user with the whole market. To try it, with `make stream` running:
+
+```bash
+make baselines ARGS="--every-sec 300"               # learn users' usual share of trades from silver -> fx.baselines
+make detect ARGS="--rule-version 2 --baselines"     # use it; without a baseline the flat limit applies
+```
+
+The first version needs about 7 minutes of trades in silver.
 
 ## Phase 4 quickstart (gold + dashboard)
 
@@ -106,7 +113,7 @@ The whole demo, step by step: [docs/demo.md](docs/demo.md).
 ```
 docker-compose.yml        Redpanda (Kafka API + Schema Registry) + Console + topic init, Postgres, Garage, Metabase
 garage.toml               Garage single-node config (secrets come from .env)
-schemas/                  Avro contracts (source of truth): fx_trade, fx_alert, anomaly_episode
+schemas/                  Avro contracts (source of truth): fx_trade, fx_alert, fx_baseline, anomaly_episode
 app/                      Python (uv) — one folder per service, plus contracts, connections and tools (see app/README.md)
 docs/design/              Design docs, one per phase, plus research notes
 docs/adr/                 Architecture Decision Records

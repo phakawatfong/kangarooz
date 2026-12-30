@@ -7,6 +7,7 @@ import pytest
 
 from contracts.message_format import ALERT_SCHEMA, REGISTRY_HEADER_BYTES, TRADE_SCHEMA, decode, encode, registry_header
 from tools.grade_alerts import grade
+from services.alert_detector.baselines import share_rows
 from services.alert_detector.rules import (account_burst, account_burst_vs_market, decode_trades, fat_finger, to_kafka,
                                            user_and_market_counts)
 from services.trade_simulator.trade import Trade
@@ -48,17 +49,37 @@ def test_account_burst_fires_at_50_trades_per_window(spark):
     assert window == (NOW, NOW + timedelta(seconds=10))
 
 
+def _shares(spark, versions: list[tuple[datetime, dict]]):
+    rows = share_rows([{"effective_from": start, "user_share": share} for start, share in versions])
+    return spark.createDataFrame(rows, "user_id string, share double, valid_from timestamp, valid_until timestamp")
+
 
 def test_account_burst_vs_market_allows_a_busy_user_their_usual_share(spark):
     # 400 trades in the window. BUSY's half is normal (limit 200 + 5 * sqrt(200) = 271); QUIET's 60 is not.
     trades = [_trade(i, user=user) for user, n in (("BUSY", 200), ("QUIET", 60), ("NEW", 50), ("REST", 90))
               for i in range(n)]
-    shares = spark.createDataFrame([("BUSY", 0.5), ("QUIET", 0.01), ("REST", 0.4)], "user_id string, share double")
+    shares = _shares(spark, [(NOW, {"BUSY": 0.5, "QUIET": 0.01, "REST": 0.4})])
     counts = user_and_market_counts(_trades(spark, trades))
     alerts = {a.scope_key: a for a in account_burst_vs_market(counts, shares, rule_version=1).collect()}
     assert sorted(alerts) == ["NEW", "QUIET"]  # NEW has no share yet, so the flat limit of 50 applies
     assert (alerts["QUIET"].observed_value, alerts["QUIET"].baseline, alerts["QUIET"].threshold) == (60.0, 4.0, 50.0)
     assert (alerts["NEW"].baseline, alerts["NEW"].threshold) == (None, 50.0)
+
+
+@pytest.mark.parametrize("versions, limit", [
+    ([], 50),                                                                      # nothing published: flat limit
+    ([(1, 0.5)], 50),                                                              # not valid yet at the window's start
+    ([(0, 0.5)], None),                                                            # expects 50 of 100, limit 85: 80 is normal
+    ([(-60, 0.5), (-30, 0.01)], 50),                                               # the newer version replaced it
+    ([(-30, 0.01), (-60, 0.5)], 50),                                               # arrival order doesn't matter
+    ([(-60, 0.01), (5, 0.99)], 50),                                                # a change mid-window doesn't apply
+])
+def test_a_window_uses_the_version_valid_at_its_start(spark, versions, limit):
+    counts = user_and_market_counts(_trades(spark, [_trade(i, user="U1") for i in range(80)]
+                                            + [_trade(i, user=f"R{i}") for i in range(20)]))
+    shares = _shares(spark, [(NOW + timedelta(seconds=s), {"U1": share}) for s, share in versions])
+    alerts = account_burst_vs_market(counts, shares, rule_version=1).collect()
+    assert [a.threshold for a in alerts] == ([limit] if limit else [])
 
 
 def test_account_burst_ignores_trades_that_arrived_late(spark):

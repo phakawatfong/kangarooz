@@ -207,7 +207,7 @@ Surprises and measured numbers (latency, precision/recall, state size, threshold
 - Local stack, used to check correctness only. Timings measured on a development machine were removed on 2026-12-30: they say nothing about production ([why](production-design.md#4-what-each-environment-can-prove)).
 - Run 1: 5 min at ~490 trades/s with default injection rates.
 - Run 2: 6 min at ~590 trades/s with `--account-burst-per-min 6 --fat-finger-per-min 6`. Two detectors (tumbling v1, sliding v2) and the producer ran side by side.
-- Grader: `make grade`. `--since` limits latency to live data, for use in the load test.
+- Grader: `make grade`. `--since` grades only what happened after a given time.
 
 **Q1 latency:** what the runs showed about the design, without the timings:
 - **`detected_at` understates latency by the batch duration,** as predicted in D4. Measure to the alert's Kafka timestamp.

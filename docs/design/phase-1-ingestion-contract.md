@@ -99,6 +99,7 @@ compact varint/byte encodings; `user_id` is short), the key larger (UUID, not 20
 | `fx.trades` | 6 | 1 | 24 h | `compression.type=producer` (producer uses lz4) |
 | `fx.trades.ground_truth` | 1 | 1 | 7 days | tiny; kept longer for grading |
 | `fx.alerts` | 3 | 1 | 7 days | added in Phase 3 |
+| `fx.baselines` | 1 | 1 | 48 hours | added in M5; one message = one whole version, not compacted |
 
 Created by the `init-topics` one-shot service in `docker-compose.yml`. **Phase 5 moves topic
 definitions into OpenTofu.**

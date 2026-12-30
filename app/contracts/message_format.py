@@ -17,6 +17,7 @@ SCHEMA_DIR = Path(__file__).resolve().parents[2] / "schemas"
 TRADE_SCHEMA = "fx_trade.avsc"
 EPISODE_SCHEMA = "anomaly_episode.avsc"
 ALERT_SCHEMA = "fx_alert.avsc"
+BASELINE_SCHEMA = "fx_baseline.avsc"
 
 # Confluent wire format: magic byte 0x00 + 4-byte schema id, then the Avro body.
 REGISTRY_HEADER_BYTES = 5

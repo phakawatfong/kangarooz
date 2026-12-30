@@ -1,7 +1,7 @@
 # F1 commands. Run from the repo root.
 PY := cd app && uv run --env-file ../.env
 
-.PHONY: help setup up down reset topics register produce produce-dry verify stream detect grade lake-verify gold dashboard lake-ui compact test console logs
+.PHONY: help setup up down reset topics register produce produce-dry verify stream detect grade lake-verify gold baselines dashboard lake-ui compact test console logs
 
 help:            ## list commands
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -43,7 +43,7 @@ verify:          ## check size, header, partitions, duplicates, ground truth
 stream:          ## Spark sink: fx.trades -> DuckLake bronze + silver (Ctrl+C to stop)
 	$(PY) python -m services.lake_ingest.main
 
-detect:          ## Spark detector: fx.trades -> rules -> fx.alerts (override: make detect ARGS="--rule-version 2 --slide '2 seconds'")
+detect:          ## Spark detector: fx.trades -> rules -> fx.alerts (override: make detect ARGS="--rule-version 2 --baselines")
 	$(PY) python -m services.alert_detector.main $(ARGS)
 
 grade:           ## precision/recall + p95 latency of fx.alerts vs ground truth (override: make grade ARGS="--rule-version 2")
@@ -54,6 +54,9 @@ lake-verify:     ## check the lake against Kafka: counts, dedupe, late events, s
 
 gold:            ## rebuild gold_pair_minute from silver and check it (keep running: make gold ARGS="--every-sec 30")
 	$(PY) python -m services.gold_builder.main $(ARGS)
+
+baselines:       ## learn users' usual share of trades from silver -> fx.baselines (keep running: make baselines ARGS="--every-sec 3600")
+	$(PY) python -m services.baseline_builder.main $(ARGS)
 
 dashboard:       ## set up the Metabase dashboard on gold (http://localhost:3000; safe to rerun)
 	$(PY) python -m services.dashboard.metabase_setup

@@ -85,7 +85,7 @@ Local stack, used to check correctness only. Timings measured on a development m
 
 ## Spike: alert baselines (M5)
 
-**Status:** QA1 done: the rule is correct on a live stream (2026-12-30). QA2–QA4 not started · tests [ADR-012](../adr/ADR-012-alert-baselines.md)
+**Status:** QA1 done: the rule is correct on a live stream (2026-12-30). QA2 done: the alerts are worth reading, on simulated trades (2026-12-30). QA3–QA4 not started · tests [ADR-012](../adr/ADR-012-alert-baselines.md)
 
 **Purpose:** find out whether `account_burst` can compare a user with the whole market, on the real stack, without making alerts depend on the lake. Riskiest question first. **Stop when the checks pass.**
 
@@ -121,7 +121,23 @@ Whether it meets p95 < 5 s is a question for the [load test](production-design.m
 ### QA2. Are the alerts worth reading?
 - **Build:** `services/baseline_builder/` with its SQL in `sql/`: silver → each user's median share of trades per 10 s window. It checks the result, then publishes one versioned message to `fx.baselines` (new Avro schema). `make baselines`, with `--every-sec` like `make gold`. Alerts fill the existing `baseline` field with the expected count.
 - **Check** (`make grade`, live, at least 30 min and 30 injected bursts):
-  - [ ] Precision ≥ 0.80 and recall ≥ 0.95. The offline test gave 0.99 and 1.00, so a much lower result needs an explanation
+  - [x] Precision ≥ 0.80 and recall ≥ 0.95. The offline test gave 0.99 and 1.00, so a much lower result needs an explanation
+
+#### QA2 results (2026-12-30): the alerts are worth reading
+
+One live hour with shares learned from silver, graded for 50 minutes from the first baseline on. A new version was published every 5 minutes, 11 in total.
+
+| `account_burst`, same trades | Alerts that were real | Bursts caught |
+|---|---|---|
+| Flat 50 (recomputed from the trades) | 110 of 4,849 (2%) | 78 of 78 |
+| Learned share × market | 109 of 110 (99%) | 78 of 78 |
+
+- **The one "false" alert is real:** its burst began 5 s before the graded period, so the grader left the burst out.
+- **Exact:** recomputing every window from the raw trades, each with the version valid at its start, gives the same 110 alerts.
+- **Learning costs nothing here:** the result matches QA1's hand-made shares. Bursts that were in the history did not hide later ones, because the median ignores them.
+- **Still a best case:** simulated users never change their habits, and they follow the market exactly.
+- **Not shown: bursts by very busy users.** Only 1 of the 78 bursts hit one of the 13 users who normally pass 50 trades per window. It was caught, but one case proves nothing.
+- **A user with trades in fewer than half of the windows has a usual share of 0** and gets the flat limit. That covered about 290 of the 1,000 users at the end, and it is the right limit for them.
 
 ### QA3. Does a replay still give the same alerts?
 - **Check,** replaying a run in which the baseline changed at least once:

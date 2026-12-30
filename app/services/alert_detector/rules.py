@@ -105,7 +105,9 @@ def user_and_market_counts(trades: DataFrame) -> DataFrame:
 def account_burst_vs_market(counts: DataFrame, shares: DataFrame, rule_version: int) -> DataFrame:
     """A user trading far more than their usual share of the market right now (ADR-012).
 
-    counts: one micro-batch of user_and_market_counts. shares: user_id, share. A user without a share gets the flat limit.
+    counts: one micro-batch of user_and_market_counts.
+    shares: user_id, share, valid_from, valid_until (null = still valid). A window uses the share valid at its start, so
+    a replay judges it with the same version as live did. Without a share, the flat limit applies.
 
     counts is read once, on purpose: a self-join would make Spark run the streaming aggregation twice per batch.
     """
@@ -114,7 +116,9 @@ def account_burst_vs_market(counts: DataFrame, shares: DataFrame, rule_version: 
     limit = F.greatest(F.lit(float(ACCOUNT_BURST_MIN_TRADES)), expected + ACCOUNT_BURST_SPREAD * F.sqrt(expected))
     bursts = (counts.where(F.col("count") >= ACCOUNT_BURST_MIN_TRADES)  # the market's row passes if any user's does
               .withColumn("market_count", market_count).where(F.col("key") != MARKET)
-              .join(F.broadcast(shares), F.col("key") == F.col("user_id"), "left")
+              .join(F.broadcast(shares), (F.col("key") == F.col("user_id"))
+                    & (F.col("window.start") >= F.col("valid_from"))
+                    & (F.col("valid_until").isNull() | (F.col("window.start") < F.col("valid_until"))), "left")
               .withColumn("expected", expected).withColumn("limit", limit)
               .where(F.col("count") >= F.col("limit")))
     return _alerts(bursts, anomaly_type="account_burst", scope="USER", scope_key=F.col("key"),
