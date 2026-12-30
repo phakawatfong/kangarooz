@@ -85,7 +85,7 @@ Local stack, used to check correctness only. Timings measured on a development m
 
 ## Spike: alert baselines (M5)
 
-**Status:** QA1 done: the rule is correct on a live stream (2026-12-30). QA2 done: the alerts are worth reading, on simulated trades (2026-12-30). QA3–QA4 not started · tests [ADR-012](../adr/ADR-012-alert-baselines.md)
+**Status:** QA1 done: the rule is correct on a live stream (2026-12-30). QA2 done: the alerts are worth reading, on simulated trades (2026-12-30). QA3 done: a replay gives the same alerts (2026-12-31). QA4 not started · tests [ADR-012](../adr/ADR-012-alert-baselines.md)
 
 **Purpose:** find out whether `account_burst` can compare a user with the whole market, on the real stack, without making alerts depend on the lake. Riskiest question first. **Stop when the checks pass.**
 
@@ -141,8 +141,22 @@ One live hour with shares learned from silver, graded for 50 minutes from the fi
 
 ### QA3. Does a replay still give the same alerts?
 - **Check,** replaying a run in which the baseline changed at least once:
-  - [ ] The replay adds no new `alert_id`
-  - [ ] At most 1% of live ids are missing from the replay (offline: 2 of 550)
+  - [x] The replay adds no new `alert_id`
+  - [x] At most 1% of live ids are missing from the replay (offline: 2 of 550)
+
+#### QA3 results (2026-12-31): a replay gives the same alerts
+
+The QA2 run, replayed from the oldest trade in Kafka with an empty checkpoint and the same rule version. The replay read all 6.5 million trades as one micro-batch, the opposite extreme from a live run.
+
+| Distinct `alert_id`s | Live | Replay | New | Missing |
+|---|---|---|---|---|
+| `account_burst`, windows with a baseline | 110 | 110 | 0 | 0 |
+| `account_burst`, all windows | 12,812 | 12,812 | 0 | 0 |
+| `fat_finger` | 1,622 | 1,622 | 0 | 0 |
+
+- **Each window got its own version.** In 59 of the 110 alerts the user's share differs from the newest version's, and all 59 were judged with the version valid at their window's start. Judging everything with the newest version would lose 11,943 alerts from before the first baseline.
+- **The evidence can differ, the id doesn't.** Live writes an alert while the window is still filling, so its `baseline` holds the market count so far. A replay sees the full window, so 64 of the 110 have a slightly higher `baseline`. That fits Phase 3: the notifier acts on the first record per `alert_id`, and the lake keeps the last.
+- **Not shown: a near miss.** A replay can lose an alert when the limit rises after live has already fired. That needs a limit above 50, and only 1 of the 110 had one. The offline figure, 2 of 550, remains the better estimate.
 
 ### QA4. Do alerts survive without the lake?
 - **Check:**
@@ -158,7 +172,7 @@ One live hour with shares learned from silver, graded for 50 minutes from the fi
 | History | Last 60 min of silver, skipping the newest 2 min | Short, so a demo can use it. The test learned from 30 min. The newest windows are still filling |
 | Refresh | Hourly; every 5 min in tests and the demo | Hourly is Uber Argos's interval |
 | `effective_from` | Publish time + 1 min | The version must arrive before the first window that uses it |
-| `fx.baselines` retention | 48 h, not compacted | Longer than the 24 h of `fx.trades`, so a replay finds its versions |
+| `fx.baselines` retention | 48 h, not compacted | Longer than the 24 h of `fx.trades`, so a replay finds its versions. Production keeps trades for 7 days, so baselines must be kept longer than that |
 
 ### Deliberately not built
 `volume_burst`, `price_spike`, the notifier, per-hour baselines, a scheduler, a feature store. `volume_burst` can reuse the same topic later. `price_spike` can't: a price from minutes ago is already wrong, so its baseline belongs in the stream.

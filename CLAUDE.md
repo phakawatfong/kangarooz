@@ -56,7 +56,7 @@ The walking skeleton (M1–M4) is done. **Now: make alerts worth reading** (M5),
 | M2 Alerts (Phase 3 spike) | Done |
 | **M3 Gold batch** — `make gold`: silver → `gold_pair_minute` | Done |
 | **M4 Serving** — Metabase with one dashboard on `gold_pair_minute`, plus `docs/demo.md` | Done |
-| **M5 Alert baselines** — `account_burst` compares a user with the whole market (ADR-012) | QA1 and QA2 done: 99% of alerts are real on simulated trades. QA3 next |
+| **M5 Alert baselines** — `account_burst` compares a user with the whole market (ADR-012) | QA1–QA3 done: 99% of alerts are real on simulated trades, and a replay gives the same ones. QA4 next |
 
 Scope and checks: `docs/design/phase-4-batch-serving-reconciliation.md`, sections "Thin slice" (M3–M4) and
 "Spike: alert baselines (M5)". Work through QA1–QA4 in order; if one fails, stop and ask.
