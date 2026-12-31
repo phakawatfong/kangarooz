@@ -6,7 +6,7 @@ with the alternative it rejected. Code exists to prove a design, not to ship a p
 
 ## Architecture (the shape, not the tools)
 
-- **A1 Hybrid paths:** a streaming path for alerts (Kappa) and a recompute path for reports (Lambda). ADR-001. The alert path never queries the lake; baselines reach it through Kafka (ADR-012, proposed).
+- **A1 Hybrid paths:** a streaming path for alerts (Kappa) and a recompute path for reports (Lambda). ADR-001. The alert path never queries the lake; baselines reach it through Kafka (ADR-012).
 - **A2 Log-first ingestion:** trade events in Redpanda are the source of truth. ADR-002.
 - **A3 Lakehouse on object storage:** bronze → silver → gold in DuckLake (Postgres catalog, Parquet on S3-compatible storage). ADR-003, ADR-004.
 - **A4 Two engines, sized from volume:** Spark for streaming, DuckDB for all analytics SQL. Scale up before scaling out. ADR-005.
@@ -56,10 +56,10 @@ The walking skeleton (M1–M4) is done. **Now: make alerts worth reading** (M5),
 | M2 Alerts (Phase 3 spike) | Done |
 | **M3 Gold batch** — `make gold`: silver → `gold_pair_minute` | Done |
 | **M4 Serving** — Metabase with one dashboard on `gold_pair_minute`, plus `docs/demo.md` | Done |
-| **M5 Alert baselines** — `account_burst` compares a user with the whole market (ADR-012) | QA1–QA3 done: 99% of alerts are real on simulated trades, and a replay gives the same ones. QA4 next |
+| **M5 Alert baselines** — `account_burst` compares a user with the whole market (ADR-012) | Done: 99% of `account_burst` alerts are real on simulated trades, a replay gives the same ones, and they survive a lake outage. ADR-012 accepted |
 
 Scope and checks: `docs/design/phase-4-batch-serving-reconciliation.md`, sections "Thin slice" (M3–M4) and
-"Spike: alert baselines (M5)". Work through QA1–QA4 in order; if one fails, stop and ask.
+"Spike: alert baselines (M5)". Both are done; the next milestone isn't chosen yet.
 
 **Not now:** speed view, reconciliation, scheduler choice (ADR-007), backtests, `price_spike` and `volume_burst`,
 notifier service, OpenTofu/AWS. Each comes back only when a design question needs it.

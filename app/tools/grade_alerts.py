@@ -1,6 +1,6 @@
 """Grade fx.alerts against the ground truth: precision/recall per rule, latency, replay/duplicate counts.
 
-    uv run python -m tools.grade_alerts [--rule-version 1]
+    uv run python -m tools.grade_alerts [--rule-version 4]
 
 Reads all of fx.alerts, fx.trades.ground_truth and fx.trades. Grade a fresh run (`make reset` first), or pass --since.
 Latency (D4): the triggering trade's Kafka timestamp -> the alert's Kafka timestamp (first emission).
@@ -20,7 +20,7 @@ from confluent_kafka.serialization import MessageField, SerializationContext
 
 from connections.message_broker import KafkaConfig, consume
 from contracts.topics import ALERTS_TOPIC, GROUND_TRUTH_TOPIC, TRADES_TOPIC
-from services.alert_detector.rules import LATE_AFTER_MS
+from services.alert_detector.rules import LATE_AFTER_MS, RULE_VERSION
 
 RULES = ("fat_finger", "account_burst")
 Record = tuple[dict, int]  # a decoded message and its Kafka timestamp (ms)
@@ -136,7 +136,7 @@ def print_latency(first: list[Record], triggers: dict[str, int], since_ms: int) 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--rule-version", type=int, default=1)
+    parser.add_argument("--rule-version", type=int, default=RULE_VERSION)
     parser.add_argument("--since", type=datetime.fromisoformat,
                         help="grade only alerts, episodes and latency from this time on (e.g. 2026-10-27T01:05+07:00): "
                              "skips older runs and backlog catch-up")

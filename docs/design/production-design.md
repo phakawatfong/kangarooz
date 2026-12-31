@@ -13,7 +13,7 @@ logic is correct. It is never a benchmark, and "it fits on one machine" is never
 | **Schema registry** | Teams change messages without breaking each other | One bad deploy stops every consumer | Highly available registry; compatibility checked in CI before release | Built, compatibility enforced |
 | **Outbox at the source** | The trade database and the log must agree | Alerts for trades that were rolled back, or trades nobody sees | Transactional outbox or CDC in the trade service | Design only; the simulator writes straight to the log |
 | **Alert detector** | An alert is useful only while someone can still act: p95 < 5 s | Fraud and typos surface in tomorrow's report | Supervised stream job with checkpoints on durable storage. A standby copy if restart time breaks the target | Two rules built |
-| **Alert baselines** ([ADR-012](../adr/ADR-012-alert-baselines.md)) | People must trust alerts | Over 90% are false, so people stop reading them | Batch job publishes versioned baselines. Alerts never wait for the lake | Rule and job built as a spike; not the default yet |
+| **Alert baselines** ([ADR-012](../adr/ADR-012-alert-baselines.md)) | People must trust alerts | Over 90% are false, so people stop reading them | Batch job publishes versioned baselines. Alerts never wait for the lake | Built, and the default rule. The job is started by hand |
 | **Notifier** ([ADR-006](../adr/ADR-006-delivery-guarantee.md)) | An alert must reach a person, once if possible | **Alerts sit in a topic nobody watches** | Sends, records `alert_id`, applies a cooldown. Its store survives restarts | **Not built** |
 | **Lake ingest** | Every trade lands exactly once, late ones included | Reports double-count or miss money | Bronze, silver and ledger commit together | Built, crash-tested |
 | **Bronze** | Audit, and rebuilding after a bug, beyond the log's 7 days | A bug older than 7 days can't be repaired | Append-only, with a retention lock where regulation asks for it | Built, no retention rule |
@@ -70,11 +70,11 @@ gold and dashboards running. Alerts p95 < 5 s, gold < 60 s old, no lost trades, 
 ## 5. Gaps, most important first
 
 1. **Notifier:** without it no alert reaches anyone.
-2. **Baselines (M5):** without them the notifier would mostly send false alerts.
+2. **Baselines run on a schedule, with an alarm on their age:** without fresh ones the notifier would mostly send false alerts. `fat_finger` has no baseline yet, and about 90% of its alerts are false on simulated trades; real trade sizes are needed to set its limit.
 3. **Gold and silver dedupe limited to what changed:** today's versions don't survive production volume.
 4. **Observability:** lag, progress, data age.
-5. **Single points of failure:** detector, ingest, lake catalog database.
-6. **Access:** separate read-only credentials for the dashboard; no passwords in error messages.
+5. **Single points of failure:** detector, ingest, lake catalog database. Ingest stops when the lake is unreachable, and nothing restarts it.
+6. **Access:** separate read-only credentials for the dashboard; no passwords in error messages (ingest logs the catalog password when the lake is down).
 7. **Data residency per region** (C14).
 
 ## 6. Decisions that leaned on "one laptop"

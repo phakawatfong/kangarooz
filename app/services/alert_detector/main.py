@@ -1,7 +1,10 @@
 """Spark detector (D1: its own process): fx.trades -> fat_finger + account_burst -> fx.alerts.
 
-    uv run python -m services.alert_detector.main [--rule-version 1] [--slide "2 seconds"] [--trigger "1 second"]
-                                                [--baselines]
+    uv run python -m services.alert_detector.main [--rule-version 4] [--trigger "1 second"]
+                                                [--no-baselines [--slide "2 seconds"]]
+
+account_burst compares each user with the market, using the shares in fx.baselines (ADR-012). --no-baselines goes back
+to the flat limit, for comparison.
 
 Each rule is its own query with its own checkpoint under .checkpoints/detector/. Delete a rule's checkpoint to
 replay it from the earliest offset (Q3); a new --rule-version or --slide starts a fresh checkpoint by itself.
@@ -23,7 +26,7 @@ from contracts.topics import ALERTS_TOPIC, BASELINES_TOPIC, TRADES_TOPIC
 from logs import setup_logging
 
 from .baselines import BaselineReader, share_rows
-from .rules import (account_burst, account_burst_vs_market, decode_trades, fat_finger, to_kafka,
+from .rules import (RULE_VERSION, account_burst, account_burst_vs_market, decode_trades, fat_finger, to_kafka,
                     user_and_market_counts)
 
 CHECKPOINTS = Path(__file__).resolve().parents[2] / ".checkpoints" / "detector"
@@ -45,14 +48,16 @@ def _progress(query: StreamingQuery) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--rule-version", type=int, default=1)
+    parser.add_argument("--rule-version", type=int, default=RULE_VERSION)
     parser.add_argument("--slide", help='account_burst slide, e.g. "2 seconds"; omit for tumbling')
     parser.add_argument("--trigger", help='processing-time trigger, e.g. "1 second"; omit for as-fast-as-possible (D5)')
-    parser.add_argument("--baselines", action="store_true",
-                        help="account_burst compares each user with the market, using the shares in fx.baselines (ADR-012)")
+    parser.add_argument("--baselines", action=argparse.BooleanOptionalAction, default=True,
+                        help="account_burst compares each user with the market (ADR-012); --no-baselines = flat limit")
     args = parser.parse_args()
     if args.baselines and args.slide:
-        parser.error("--baselines works with tumbling windows only")
+        parser.error("--slide needs --no-baselines: the market comparison works with tumbling windows only")
+    if not args.baselines and args.rule_version == RULE_VERSION:
+        parser.error(f"--no-baselines is another rule: give it its own --rule-version, not {RULE_VERSION}")
     setup_logging()
     kafka_config = KafkaConfig.from_env()
     trade_schema_id = registered_schema_id(kafka_config, TRADES_TOPIC, TRADE_SCHEMA)

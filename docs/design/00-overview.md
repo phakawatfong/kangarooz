@@ -65,9 +65,9 @@ before listing any options**, then let them filter the alternatives.
 | C13 | Move between clouds without code changes | Same storage API everywhere | S3 API everywhere: Garage → S3 is config only | 004 |
 | C14 | Regulatory: data residency per region | Region-scoped storage, retention controls | **Gap.** Partly covered: object lock / retention → S3 trigger. Residency (per-region buckets) still to design | 004 (009 / Phase 6) |
 | C15 | Infrastructure as code with OpenTofu | Modules + environments | Pending | (009) |
-| C16 | Alerts must be worth reading, and must not stop when the lake does | "Normal" per user, without a live lake query | Batch computes baselines and publishes them to Kafka (proposed, spike M5) | 012 |
+| C16 | Alerts must be worth reading, and must not stop when the lake does | "Normal" per user, without a live lake query | Batch computes baselines and publishes them to Kafka (M5) | 012 |
 
-ADRs in brackets are not written yet. ADR-012 is Proposed until its spike passes.
+ADRs in brackets are not written yet.
 
 **Open gaps to close in later ADRs:** C14 data residency; hot currency pairs (ADR-008).
 
@@ -124,7 +124,7 @@ flowchart LR
 Why each box exists: [production design](production-design.md). Solid boxes and arrows are built (Phases 1–4, thin slice). Dashed ones are designed but not built yet.
 
 - **Alert path (Kappa):** the `alert_detector` reads `fx.trades` and writes `fx.alerts`, keyed by a deterministic `alert_id`. The `notifier` is designed but not built; it would dedupe on `alert_id` and apply a cooldown. Rule changes are backtested by replaying the log with a new `rule_version`.
-- **Alert baselines (proposed, [ADR-012](../adr/ADR-012-alert-baselines.md)):** a batch job learns each user's usual share of trades from silver and publishes it to `fx.baselines`. The detector never queries the lake. Built as a spike, switched on with `--baselines`; the flat limit is still the default.
+- **Alert baselines ([ADR-012](../adr/ADR-012-alert-baselines.md)):** a batch job learns each user's usual share of trades from silver and publishes it to `fx.baselines`. The detector never queries the lake. Without a published version, the flat limit applies.
 - **Rule evaluation (offline):** the `grader` scores the rules' alerts against the simulator's ground-truth labels (precision, recall, p95 latency). It is a measuring tool, not part of the alert path.
 - **Analytics path (Lambda):** raw trades land as an immutable record, and a batch model recomputes exact results (late trades included). Landing the alerts too, and a speed view with fresh, approximate results, are designed but not built.
 - **Serving by use case:** reports read batch (exact, stale until the next run). Freshness dashboards and the real-time app would read speed (fresh, approximate).

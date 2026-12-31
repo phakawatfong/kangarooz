@@ -1,6 +1,6 @@
 # Research: how real systems design real-time detection, and what fits us
 
-**Status:** done, feeds [ADR-012](../adr/ADR-012-alert-baselines.md) (Proposed) · **Date:** 2026-12-26, replay test added 2026-12-30
+**Status:** done, feeds [ADR-012](../adr/ADR-012-alert-baselines.md) (Accepted) · **Date:** 2026-12-26, replay test added 2026-12-30
 
 **Question:** 94% of our `account_burst` alerts are false (Phase 3). How do production systems decide what is
 "normal" in real time, and which of their choices fit our requirements?

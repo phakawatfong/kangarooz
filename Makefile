@@ -43,10 +43,10 @@ verify:          ## check size, header, partitions, duplicates, ground truth
 stream:          ## Spark sink: fx.trades -> DuckLake bronze + silver (Ctrl+C to stop)
 	$(PY) python -m services.lake_ingest.main
 
-detect:          ## Spark detector: fx.trades -> rules -> fx.alerts (override: make detect ARGS="--rule-version 2 --baselines")
+detect:          ## Spark detector: fx.trades -> rules -> fx.alerts (override: make detect ARGS="--rule-version 5 --no-baselines")
 	$(PY) python -m services.alert_detector.main $(ARGS)
 
-grade:           ## precision/recall + p95 latency of fx.alerts vs ground truth (override: make grade ARGS="--rule-version 2")
+grade:           ## precision/recall + p95 latency of fx.alerts vs ground truth (override: make grade ARGS="--rule-version 5")
 	$(PY) python -m tools.grade_alerts $(ARGS)
 
 lake-verify:     ## check the lake against Kafka: counts, dedupe, late events, small files

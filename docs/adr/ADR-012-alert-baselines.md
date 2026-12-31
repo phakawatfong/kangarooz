@@ -1,8 +1,8 @@
 # ADR-012: Alert baselines — computed in batch, published to the stream
 
-Status: Proposed (needs the spike in [phase 4](../design/phase-4-batch-serving-reconciliation.md#spike-alert-baselines-m5))    Date: 2026-12-30    Owner: Kids
+Status: Accepted (condition: the [load test](../design/production-design.md#4-what-each-environment-can-prove) must pass before production)    Date: 2026-12-31    Owner: Kids
 
-**Spike status (2026-12-31):** the rule raises the right alerts on a live stream and loses none in a crash. With shares learned from silver, 109 of 110 alerts were real and all 78 bursts were caught, on simulated trades. Replaying that run gave the same alerts, none new and none missing. A lake outage and the load test are still to come. See the [results](../design/phase-4-batch-serving-reconciliation.md#spike-alert-baselines-m5).
+**Spike status (2026-12-31):** the rule raises the right alerts on a live stream and loses none in a crash. With shares learned from silver, 109 of 110 alerts were real and all 78 bursts were caught, on simulated trades. Replaying that run gave the same alerts, none new and none missing. With the lake down for 5 minutes, and the detector killed during that time, no alert was lost. All four local checks pass; the load test is still to come. The rule is the detector's default since 2026-12-31, as rule version 4. See the [results](../design/phase-4-batch-serving-reconciliation.md#spike-alert-baselines-m5).
 
 ## Decision
 
@@ -17,11 +17,11 @@ Status: Proposed (needs the spike in [phase 4](../design/phase-4-batch-serving-r
   ```
 
 - **Baselines are versioned.** Each version has an `effective_from`, set a little in the future so it arrives before it applies. A window uses the version valid at its `window_start`, live and in a replay.
-- **No usable baseline means the flat limit of 50,** today's rule. Noisy, but never silent.
+- **No usable baseline means the flat limit of 50,** the rule before this one. Noisy, but never silent.
 
 ## 1. Driving requirement
 
-- **Alerts must be worth reading.** Today 94% of `account_burst` alerts are false (Phase 3: 58 of 991 correct), because the busiest users cross a flat limit in every window.
+- **Alerts must be worth reading.** With the flat limit, 94% of `account_burst` alerts are false (Phase 3: 58 of 991 correct), because the busiest users cross a flat limit in every window.
 - Alerts at p95 < 5 s (C4), so the detector can't scan history.
 - **Alerts must not stop when the lake does** (C16). The lake is built for analysts: maintenance or a slow query there must not delay an alert.
 - Replay for backtests (C8).
@@ -35,7 +35,7 @@ Precision and recall come from an [offline test](../design/research-real-time-al
 
 | | Precision | Recall | Verdict |
 |---|---|---|---|
-| Flat limit (today) | 0.03 | 1.00 | Whales alert in every window |
+| Flat limit (before) | 0.03 | 1.00 | Whales alert in every window |
 | The user's own median | 0.10 | 1.00 | When a pair gets busy, every heavy user looks abnormal |
 | The user's own median, muted while a pair is busy | 0.79 | 0.86 | Misses real bursts, against ADR-006 (a miss costs more than a duplicate) |
 | **Usual share × market activity** ✅ | 0.99 | 1.00 | Expect less with real users; see "What I gave up" |
@@ -66,6 +66,7 @@ Razorpay's detector reads its analytics database directly. That suits a highly a
 - **Very busy users are harder to catch.** A burst must stand out from their normal traffic. The test had only 3 such bursts, too few to measure.
 - **Realism.** The simulator spreads a pair burst over users exactly by their usual share. Real users don't, so 0.99 is a best case.
 - One more job and one more contract to operate.
+- **A long lake outage weakens the rule.** No new versions arrive, and the topic's retention deletes the old ones. A detector restarted after that has only the flat limit. Baseline age needs an alarm well before then.
 
 ## 5. What would change my mind
 

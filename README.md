@@ -15,7 +15,7 @@ The point is **architecture judgment**: every component is chosen deliberately a
 | 1 | Wk 1 | Ingestion contract + synthetic producer | ✅ built · ADR-001 + ADR-002 accepted |
 | 2 | Wk 2 | Lakehouse storage (DuckLake, Garage, Postgres) | ✅ built · ADR-003 + ADR-004 accepted |
 | 3 | Wk 3 | Stream processing + alerts (Spark, Kappa) | ✅ two rules built · ADR-005 + ADR-006 accepted |
-| 4 | Wk 4 | Batch layer, serving, reconciliation (Lambda) | 🟡 gold table + dashboard built · alert baselines next ([ADR-012](docs/adr/ADR-012-alert-baselines.md) proposed) |
+| 4 | Wk 4 | Batch layer, serving, reconciliation (Lambda) | 🟡 gold table + dashboard built · alert baselines built · ADR-012 accepted |
 | 5 | Wk 5 | Partitioning, failure modes, OpenTofu | ⬜ |
 | 6 | Wk 6–8 | Cost/security, MCP, synthesis, demo | ⬜ |
 
@@ -81,12 +81,13 @@ make produce      # in a second terminal
 make grade        # precision and recall against the injected anomalies
 ```
 
-Known limit: about 94% of `account_burst` alerts were false in the Phase 3 run, because the busiest users cross its flat limit all the time. [ADR-012](docs/adr/ADR-012-alert-baselines.md) proposes the fix: compare each user with the whole market. To try it, with `make stream` running:
+`account_burst` compares each user with the whole market ([ADR-012](docs/adr/ADR-012-alert-baselines.md)). It needs to know each user's usual share of trades, so keep this running next to `make stream`:
 
 ```bash
-make baselines ARGS="--every-sec 300"               # learn users' usual share of trades from silver -> fx.baselines
-make detect ARGS="--rule-version 2 --baselines"     # use it; without a baseline the flat limit applies
+make baselines ARGS="--every-sec 300"    # learn the shares from silver -> fx.baselines
 ```
+
+Until the first version is published, a flat limit applies and most `account_burst` alerts are false.
 
 The first version needs about 7 minutes of trades in silver.
 

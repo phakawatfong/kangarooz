@@ -18,7 +18,7 @@ Build the Lambda analytics path and grade the detector against ground truth.
 
 ## Decisions (ADRs)
 - ADR-007 Lambda drift + reconciliation design (+ batch scheduler: cron vs Dagster vs Airflow). Not written. Until then the gold and baseline jobs run on simple timers: they don't depend on each other
-- [ADR-012](../adr/ADR-012-alert-baselines.md) Alert baselines: computed in batch, published to the stream — Proposed
+- [ADR-012](../adr/ADR-012-alert-baselines.md) Alert baselines: computed in batch, published to the stream — Accepted
 
 ## Thin slice (walking skeleton, M3–M4)
 
@@ -85,7 +85,7 @@ Local stack, used to check correctness only. Timings measured on a development m
 
 ## Spike: alert baselines (M5)
 
-**Status:** QA1 done: the rule is correct on a live stream (2026-12-30). QA2 done: the alerts are worth reading, on simulated trades (2026-12-30). QA3 done: a replay gives the same alerts (2026-12-31). QA4 not started · tests [ADR-012](../adr/ADR-012-alert-baselines.md)
+**Status:** QA1 done: the rule is correct on a live stream (2026-12-30). QA2 done: the alerts are worth reading, on simulated trades (2026-12-30). QA3 done: a replay gives the same alerts (2026-12-31). QA4 done: alerts survive without the lake (2026-12-31) · tests [ADR-012](../adr/ADR-012-alert-baselines.md)
 
 **Purpose:** find out whether `account_burst` can compare a user with the whole market, on the real stack, without making alerts depend on the lake. Riskiest question first. **Stop when the checks pass.**
 
@@ -160,9 +160,29 @@ The QA2 run, replayed from the oldest trade in Kafka with an empty checkpoint an
 
 ### QA4. Do alerts survive without the lake?
 - **Check:**
-  - [ ] Postgres and Garage stopped for 5 minutes: alerts keep arriving, on the last version
-  - [ ] Detector restarted while the lake is down: it reloads the baseline from Kafka
-  - [ ] Empty `fx.baselines`: the rule falls back to the flat limit and says so in the log
+  - [x] Postgres and Garage stopped for 5 minutes: alerts keep arriving, on the last version
+  - [x] Detector restarted while the lake is down: it reloads the baseline from Kafka
+  - [x] Empty `fx.baselines`: the rule falls back to the flat limit and says so in the log
+
+#### QA4 results (2026-12-31): alerts survive without the lake
+
+Trades kept flowing for 26 minutes, with ingest and the baseline job running next to the detector. The lake was down for 5 of them. The detector was killed with `kill -9` 90 seconds into the outage and restarted at once.
+
+| Windows and trades | `account_burst` expected / raised | `fat_finger` expected / raised | Missing |
+|---|---|---|---|
+| Before the outage | 45 / 45 | 99 / 99 | 0 |
+| **During the outage** | 21 / 22 | 49 / 49 | 0 |
+| After it | 50 / 50 | 91 / 91 | 0 |
+
+"Expected" is recomputed from the raw trades of each full window.
+
+- **Alerts never stopped:** new ones reached Kafka in every minute of the outage. The restarted detector read all 14 baseline versions from Kafka.
+- **The one extra alert is the known exception.** A busy user was over the limit early in the window (70 trades, limit 66). A market-wide surge then raised the limit to 217, above their final 180. A replay would not repeat this alert.
+- **The baseline job recovered by itself.** It published nothing while the lake was down, and a new version on its first run after that.
+- **Ingest did not.** It stopped with an error and had to be started again. It then caught up, and every trade was in bronze exactly once. Production needs a supervisor that restarts it.
+- **Ingest wrote the catalog password to its log** when the connection failed. This is the "no passwords in error messages" [gap](production-design.md#5-gaps-most-important-first), now seen in practice.
+- **Empty topic:** all 19,913 alerts matched the flat limit of 50, and the log says "none published yet, using the flat limit". Alerts continue, but most are false.
+- **Not shown:** a Kafka outage, which stops alerts by design, and a long lake outage. After 48 h without a new version (locally), the topic is empty and a restarted detector falls back to the flat limit.
 
 ### Starting values (tune only if a check fails)
 
@@ -182,5 +202,5 @@ Reconciliation query; replay-based backtest of one rule. (The exact batch recomp
 
 ## Exit criteria
 - [ ] ADR-007 written
-- [ ] ADR-012 accepted or rejected, from the M5 results
+- [x] ADR-012 accepted or rejected, from the M5 results (accepted 2026-12-31)
 - [ ] Precision/recall reported per anomaly type (done for `fat_finger` and `account_burst` in Phase 3; the other two rules aren't built)

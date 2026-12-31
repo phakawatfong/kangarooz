@@ -11,6 +11,9 @@ from pyspark.sql.avro.functions import from_avro, to_avro
 
 from contracts.message_format import ALERT_SCHEMA, REGISTRY_HEADER_BYTES, TRADE_SCHEMA, registry_header, schema_text
 
+# Part of every alert_id. Raise it when a rule's logic or limit changes, so new alerts never share an id with old ones.
+RULE_VERSION = 4
+
 WATERMARK = "30 seconds"
 LATE_AFTER_MS = 30_000
 

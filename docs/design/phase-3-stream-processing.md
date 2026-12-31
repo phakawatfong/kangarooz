@@ -44,7 +44,7 @@ The first two judge one trade at a time. The last two judge a group of trades in
 
 **Window type: tumbling first** (decided 2026-10-26). Each trade lands in one window, so one alert per window per key, and 5× less state than a 10 s window sliding every 2 s. Known risk, the **boundary problem**: a burst that straddles a window boundary is split, and each half may miss the threshold. With the injected patterns the loss should be small (an account burst at 10 trades/s splits at worst 50/50, right at the threshold; volume bursts over 20 s always cover a full window), but it must be measured: run the same data with tumbling and with sliding (10 s / 2 s) and compare recall, alert count and state size. Switch to sliding if the recall loss matters. Session windows (one window per burst, closed after an inactivity gap) are a third option.
 
-Option to evaluate: compute baselines in DuckDB from silver every few minutes and broadcast them to the stream, instead of maintaining them as streaming state. **Now proposed in [ADR-012](../adr/ADR-012-alert-baselines.md).** It also found that a per-user baseline alone is not enough: the rule must know how busy the whole market is.
+Option to evaluate: compute baselines in DuckDB from silver every few minutes and broadcast them to the stream, instead of maintaining them as streaming state. **Now decided in [ADR-012](../adr/ADR-012-alert-baselines.md).** It also found that a per-user baseline alone is not enough: the rule must know how busy the whole market is.
 
 ## Design findings to resolve in the spike
 
