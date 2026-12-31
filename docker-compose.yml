@@ -1,7 +1,7 @@
 # Local stack. Phase 1: one Redpanda broker (Kafka API + built-in Schema Registry) + Redpanda Console.
 # Phase 2: Postgres (DuckLake catalog) + Garage (S3-compatible object storage for the Parquet files).
 # Phase 4: Metabase (dashboards on the lake).
-# Single node, replication factor 1 = laptop dev profile (production design assumes RF=3).
+# Single node, replication factor 1 = local development only (production: 3 brokers, RF=3).
 name: f1
 
 services:
@@ -60,6 +60,9 @@ services:
         rpk topic create fx.trades.ground_truth $$B -p 1 -r 1 -c retention.ms=604800000 || true
         # Alerts: key = alert_id spreads them over 3 partitions; a week, like the ground truth they're graded against.
         rpk topic create fx.alerts $$B -p 3 -r 1 -c retention.ms=604800000 || true
+        # Baseline versions (ADR-012). One partition keeps them in order. Kept longer than fx.trades, so a replay finds
+        # the version each window used; not compacted, because that would delete the old versions.
+        rpk topic create fx.baselines $$B -p 1 -r 1 -c retention.ms=172800000 || true
         rpk topic list $$B
     restart: "no"
 

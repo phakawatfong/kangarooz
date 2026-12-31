@@ -13,11 +13,12 @@ make register
 make dashboard    # prints the dashboard link and which login to use
 ```
 
-Then start these, each in its own terminal, and wait until both print batches:
+Then start these, each in its own terminal, and wait until the first two print batches:
 
 ```bash
 make stream       # trades -> bronze + silver
 make detect       # trades -> alerts
+make baselines ARGS="--every-sec 300"   # users' usual share of trades -> fx.baselines
 ```
 
 If `make stream` or `make detect` says offsets are missing, the last run is older than Kafka's 24 h retention. `make reset` starts clean, but **deletes all local lake and Kafka data**; run `make up`, `make register` and `make dashboard` again after it.
@@ -35,5 +36,6 @@ If `make stream` or `make detect` says offsets are missing, the last run is olde
 
 ## Good to know
 
-- Alerts are slower while everything shares one laptop. Measured numbers are in the [phase 4 results](design/phase-4-batch-serving-reconciliation.md#results-2026-12-26).
+- The demo shows that the logic is right, not how fast it is. How production is sized and tested: [production design](design/production-design.md).
+- `account_burst` alerts are worth showing only once `make baselines` has published a version, which needs about 8 minutes of trades. Until then a flat limit applies and most of them are false ([ADR-012](adr/ADR-012-alert-baselines.md)). Run `make produce ARGS="--duration 600"` beforehand, or show `fat_finger`.
 - Spikes in volume are the injected anomalies. Gold is exact, not cleaned.

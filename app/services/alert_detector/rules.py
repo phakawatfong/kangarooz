@@ -5,11 +5,14 @@ Every rule ends in `_alerts`, so every rule emits exactly the columns of schemas
 
 from __future__ import annotations
 
-from pyspark.sql import Column, DataFrame
+from pyspark.sql import Column, DataFrame, Window
 from pyspark.sql import functions as F
 from pyspark.sql.avro.functions import from_avro, to_avro
 
 from contracts.message_format import ALERT_SCHEMA, REGISTRY_HEADER_BYTES, TRADE_SCHEMA, registry_header, schema_text
+
+# Part of every alert_id. Raise it when a rule's logic or limit changes, so new alerts never share an id with old ones.
+RULE_VERSION = 4
 
 WATERMARK = "30 seconds"
 LATE_AFTER_MS = 30_000
@@ -21,6 +24,8 @@ FAT_FINGER_MULTIPLE = 20
 
 ACCOUNT_BURST_WINDOW = "10 seconds"
 ACCOUNT_BURST_MIN_TRADES = 50
+ACCOUNT_BURST_SPREAD = 5  # how many times sqrt(expected) a user may exceed the expected count
+MARKET = "*"              # the key that counts every trade, next to one key per user
 
 
 def decode_trades(kafka: DataFrame, schema_id: int) -> DataFrame:
@@ -42,7 +47,7 @@ def _arrived_late() -> Column:
 
 def _alerts(df: DataFrame, *, anomaly_type: str, scope: str, scope_key: Column, window_start: Column,
             window_end: Column, rule_version: int, is_late: Column, observed_value: Column,
-            baseline: float | None, threshold: float, trigger_trade_id: Column | None) -> DataFrame:
+            baseline: Column | float | None, threshold: Column | float, trigger_trade_id: Column | None) -> DataFrame:
     return df.select(
         F.sha2(F.concat_ws("|", F.lit(anomaly_type), scope_key, F.unix_millis(window_start).cast("string"),
                            F.lit(str(rule_version))), 256).alias("alert_id"),
@@ -56,7 +61,7 @@ def _alerts(df: DataFrame, *, anomaly_type: str, scope: str, scope_key: Column, 
         is_late.alias("is_late"),
         observed_value.cast("double").alias("observed_value"),
         F.lit(baseline).cast("double").alias("baseline"),
-        F.lit(float(threshold)).alias("threshold"),
+        F.lit(threshold).cast("double").alias("threshold"),
         (trigger_trade_id if trigger_trade_id is not None else F.lit(None)).cast("string").alias("trigger_trade_id"),
     )
 
@@ -88,6 +93,41 @@ def account_burst(trades: DataFrame, rule_version: int, slide: str | None = None
                    window_start=F.col("window.start"), window_end=F.col("window.end"),
                    rule_version=rule_version, is_late=F.lit(False), observed_value=F.col("count"),
                    baseline=None, threshold=ACCOUNT_BURST_MIN_TRADES, trigger_trade_id=None)
+
+
+def user_and_market_counts(trades: DataFrame) -> DataFrame:
+    """Trades per window for each user, and for the whole market under the key MARKET. Same late rule as account_burst.
+
+    One aggregation holds both, so a micro-batch that raises a user's count always carries the market's count too.
+    """
+    return (trades.where(~_arrived_late()).withWatermark("event_timestamp", WATERMARK)
+            .select("event_timestamp", F.explode(F.array("user_id", F.lit(MARKET))).alias("key"))
+            .groupBy(F.window("event_timestamp", ACCOUNT_BURST_WINDOW), "key").count())
+
+
+def account_burst_vs_market(counts: DataFrame, shares: DataFrame, rule_version: int) -> DataFrame:
+    """A user trading far more than their usual share of the market right now (ADR-012).
+
+    counts: one micro-batch of user_and_market_counts.
+    shares: user_id, share, valid_from, valid_until (null = still valid). A window uses the share valid at its start, so
+    a replay judges it with the same version as live did. Without a share, the flat limit applies.
+
+    counts is read once, on purpose: a self-join would make Spark run the streaming aggregation twice per batch.
+    """
+    market_count = F.max(F.when(F.col("key") == MARKET, F.col("count"))).over(Window.partitionBy("window"))
+    expected = F.col("share") * F.col("market_count")
+    limit = F.greatest(F.lit(float(ACCOUNT_BURST_MIN_TRADES)), expected + ACCOUNT_BURST_SPREAD * F.sqrt(expected))
+    bursts = (counts.where(F.col("count") >= ACCOUNT_BURST_MIN_TRADES)  # the market's row passes if any user's does
+              .withColumn("market_count", market_count).where(F.col("key") != MARKET)
+              .join(F.broadcast(shares), (F.col("key") == F.col("user_id"))
+                    & (F.col("window.start") >= F.col("valid_from"))
+                    & (F.col("valid_until").isNull() | (F.col("window.start") < F.col("valid_until"))), "left")
+              .withColumn("expected", expected).withColumn("limit", limit)
+              .where(F.col("count") >= F.col("limit")))
+    return _alerts(bursts, anomaly_type="account_burst", scope="USER", scope_key=F.col("key"),
+                   window_start=F.col("window.start"), window_end=F.col("window.end"),
+                   rule_version=rule_version, is_late=F.lit(False), observed_value=F.col("count"),
+                   baseline=F.col("expected"), threshold=F.col("limit"), trigger_trade_id=None)
 
 
 def to_kafka(alerts: DataFrame, schema_id: int) -> DataFrame:

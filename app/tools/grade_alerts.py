@@ -1,14 +1,15 @@
 """Grade fx.alerts against the ground truth: precision/recall per rule, latency, replay/duplicate counts.
 
-    uv run python -m tools.grade_alerts [--rule-version 1]
+    uv run python -m tools.grade_alerts [--rule-version 4]
 
-Reads all of fx.alerts, fx.trades.ground_truth and fx.trades, so grade a fresh run (`make reset` first).
+Reads all of fx.alerts, fx.trades.ground_truth and fx.trades. Grade a fresh run (`make reset` first), or pass --since.
 Latency (D4): the triggering trade's Kafka timestamp -> the alert's Kafka timestamp (first emission).
 """
 
 from __future__ import annotations
 
 import argparse
+import math
 from collections import Counter, defaultdict
 from datetime import datetime
 
@@ -19,7 +20,7 @@ from confluent_kafka.serialization import MessageField, SerializationContext
 
 from connections.message_broker import KafkaConfig, consume
 from contracts.topics import ALERTS_TOPIC, GROUND_TRUTH_TOPIC, TRADES_TOPIC
-from services.alert_detector.rules import ACCOUNT_BURST_MIN_TRADES, LATE_AFTER_MS
+from services.alert_detector.rules import LATE_AFTER_MS, RULE_VERSION
 
 RULES = ("fat_finger", "account_burst")
 Record = tuple[dict, int]  # a decoded message and its Kafka timestamp (ms)
@@ -88,7 +89,10 @@ def trigger_times(alerts: list[dict], trades: list[Record]) -> dict[str, int]:
         # Same per-record late rule as the detector.
         counted = sorted(arrived for event, arrived in trades_by_user[alert["scope_key"]]
                          if start <= event < end and arrived - event <= LATE_AFTER_MS)
-        return counted[ACCOUNT_BURST_MIN_TRADES - 1] if len(counted) >= ACCOUNT_BURST_MIN_TRADES else None
+        # Exact for a limit of 50. A higher, market-relative limit was lower a moment earlier, so its latency reads
+        # slightly low.
+        needed = math.ceil(alert["threshold"])
+        return counted[needed - 1] if len(counted) >= needed else None
 
     times = {alert["alert_id"]: triggered_at(alert) for alert in alerts}
     return {alert_id: trigger for alert_id, trigger in times.items() if trigger is not None}
@@ -132,21 +136,23 @@ def print_latency(first: list[Record], triggers: dict[str, int], since_ms: int) 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--rule-version", type=int, default=1)
+    parser.add_argument("--rule-version", type=int, default=RULE_VERSION)
     parser.add_argument("--since", type=datetime.fromisoformat,
-                        help="latency only for trades that arrived after this (e.g. 2026-10-27T01:05+07:00): "
-                             "skips backlog catch-up, which measures replay speed, not latency")
+                        help="grade only alerts, episodes and latency from this time on (e.g. 2026-10-27T01:05+07:00): "
+                             "skips older runs and backlog catch-up")
     args = parser.parse_args()
     since_ms = int(args.since.timestamp() * 1000) if args.since else 0
 
     kafka_config = KafkaConfig.from_env()
     alert_records = read_topic(kafka_config, ALERTS_TOPIC)
-    episodes = [episode for episode, _ in read_topic(kafka_config, GROUND_TRUTH_TOPIC)]
+    episodes = [episode for episode, _ in read_topic(kafka_config, GROUND_TRUTH_TOPIC)
+                if episode["start_time"].timestamp() * 1000 >= since_ms]
     trades = read_topic(kafka_config, TRADES_TOPIC)
     print(f"read {len(alert_records)} alert records, {len(episodes)} episodes, {len(trades)} trades")
     print_id_counts(alert_records)
 
-    first = first_emissions(alert_records, args.rule_version)
+    first = [(alert, arrived) for alert, arrived in first_emissions(alert_records, args.rule_version)
+             if alert["window_start"].timestamp() * 1000 >= since_ms]
     alerts = [alert for alert, _ in first]
     print(f"\n== rule_version {args.rule_version}: {len(alerts)} distinct alerts")
     print_precision_recall(alerts, episodes)

@@ -33,7 +33,7 @@ PAIRS: tuple[PairSpec, ...] = (
 
 
 class SimConfig(BaseModel):
-    """Knobs for the simulator. Defaults = laptop dev profile from the Phase 1 sizing card."""
+    """Knobs for the simulator. Defaults = local development rate (Phase 1 sizing card)."""
 
     model_config = ConfigDict(frozen=True)
 

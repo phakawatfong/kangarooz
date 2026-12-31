@@ -7,6 +7,7 @@ Each folder in `services/` is one running process. To follow one, start at its `
 | `services/trade_simulator/` | Where do the synthetic trades come from? |
 | `services/lake_ingest/` | How do trades get into bronze and silver? |
 | `services/alert_detector/` | When does a trade raise an alert? |
+| `services/baseline_builder/` | What is normal for each user? |
 | `services/gold_builder/` | How are the per-minute prices and volumes computed? |
 | `services/dashboard/` | What do people see? (start at `metabase_setup.py`) |
 | `contracts/` | What did the services agree on? A change here affects all of them |

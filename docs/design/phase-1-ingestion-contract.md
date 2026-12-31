@@ -77,10 +77,12 @@ the detector would be graded with its own answers.
 
 ## 5. Sizing (from the Week 1 sizing card)
 
+This is the development rate. For production volumes, see [production design](production-design.md#2-size-it-from-the-requirements).
+
 | # | Number | Assumption | → Decision |
 |---|---|---|---|
 | 1 | ~150 B/message | 7 Avro fields + 5 B header + key + record overhead | Message size isn't a constraint |
-| 2 | 58.5 KB/s sustained · 2.34 MB/s burst | 500/s dev rate, 20k/s bursts | **One broker is enough**; throughput isn't the bottleneck |
+| 2 | 58.5 KB/s sustained · 2.34 MB/s burst | 500/s dev rate, 20k/s bursts | Throughput isn't the bottleneck, so production runs 3 brokers **for safety, not speed** |
 | 3 | ~15 GB/day → ~105 GB / 7 days | 95% sustained, 5% burst | Bursts are ~2/3 of disk; **24 h retention in dev** + compression |
 | 4 | 6 partitions | Throughput needs 1 (~10 MB/s per partition) | Count driven by **Spark parallelism**, room to grow |
 | 5 | ~150 GB/month in DuckLake | Parquet ~3× vs Avro | **DuckLake has no retention** → dev cleanup policy needed |
@@ -96,26 +98,28 @@ compact varint/byte encodings; `user_id` is short), the key larger (UUID, not 20
 |---|---|---|---|---|
 | `fx.trades` | 6 | 1 | 24 h | `compression.type=producer` (producer uses lz4) |
 | `fx.trades.ground_truth` | 1 | 1 | 7 days | tiny; kept longer for grading |
+| `fx.alerts` | 3 | 1 | 7 days | added in Phase 3 |
+| `fx.baselines` | 1 | 1 | 48 hours | added in M5; one message = one whole version, not compacted |
 
 Created by the `init-topics` one-shot service in `docker-compose.yml`. **Phase 5 moves topic
 definitions into OpenTofu.**
 
-## 7. Producer design (`app/fx_producer/`)
+## 7. Producer design (`app/services/trade_simulator/`)
 
 | Module | Responsibility |
 |---|---|
-| `domain.py` | `Trade` / `AnomalyEpisode` Pydantic models mirroring the `.avsc` contracts |
-| `simulation/market.py` | Random-walk mid per pair; skewed pair mix (USD/SGD 30%); Zipf-skewed users ("whales" = natural false positives for naive per-user rules); log-normal sizes |
-| `simulation/anomalies.py` | Injects anomalies **and** emits their ground-truth episodes |
-| `simulation/chaos.py` | Late events (5–25 s = inside watermark, 40–120 s = beyond) and app-level duplicates |
-| `simulation/simulator.py` | One tick: market move, normal flow, anomalies, chaos |
-| `adapters/kafka_sink.py` | Avro serialization via Schema Registry; key = `trade_id`; `acks=all`, idempotent producer, lz4 |
-| `adapters/dry_run_sink.py` | `--dry-run` console output and Avro sizing |
-| `register_schemas.py` | Registers both schemas explicitly, sets BACKWARD compatibility |
-| `produce.py` | Rate-controlled loop (100 ms ticks), all knobs as flags, `--dry-run` without a broker |
-| `verify.py` | Reads back the topic and checks the design assumptions |
+| `trade.py` | `Trade` / `AnomalyEpisode` Pydantic models mirroring the `.avsc` contracts |
+| `market.py` | Random-walk mid per pair; skewed pair mix (USD/SGD 30%); Zipf-skewed users ("whales" = natural false positives for naive per-user rules); log-normal sizes |
+| `anomalies.py` | Injects anomalies **and** emits their ground-truth episodes |
+| `chaos.py` | Late events (5–25 s = inside watermark, 40–120 s = beyond) and app-level duplicates |
+| `simulator.py` | One tick: market move, normal flow, anomalies, chaos |
+| `kafka_sink.py` | Avro serialization via Schema Registry; key = `trade_id`; `acks=all`, idempotent producer, lz4 |
+| `dry_run_sink.py` | `--dry-run` console output and Avro sizing |
+| `app/tools/register_schemas.py` | Registers the schemas explicitly, sets BACKWARD compatibility |
+| `main.py` | Rate-controlled loop (100 ms ticks), all knobs as flags, `--dry-run` without a broker |
+| `app/tools/check_kafka.py` | Reads back the topic and checks the design assumptions |
 
-Topics, `KafkaConfig` and the Avro codec live in `app/contract/`, shared with every consumer.
+Topic names and the Avro codec live in `app/contracts/`, and `KafkaConfig` in `app/connections/message_broker.py`. Every service uses them.
 
 **Injected anomalies (defaults)**
 
@@ -128,7 +132,7 @@ Topics, `KafkaConfig` and the Avro codec live in `app/contract/`, shared with ev
 
 **Two kinds of duplicates:** the idempotent producer removes
 duplicates caused by *broker-level* retries; it cannot remove *application-level* duplicates
-(same trade sent twice), which `simulation/chaos.py` injects on purpose. Only the sink's dedupe on
+(same trade sent twice), which `chaos.py` injects on purpose. Only the sink's dedupe on
 `trade_id` handles those.
 
 **Known simplification:** the simulator writes trades and episodes to two topics — a dual write.

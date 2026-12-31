@@ -9,11 +9,11 @@ Land raw trades durably in a lakehouse and be able to defend every storage layer
 
 | Layer | Choice | Why (one line) |
 |---|---|---|
-| Object storage | Garage locally → S3 on AWS | Same S3 API, so moving is config-only ([ADR-004](../adr/ADR-004-object-storage.md)) |
+| Object storage | Managed, replicated object storage with the S3 API. Garage stands in for it locally | Same S3 API, so moving is config-only ([ADR-004](../adr/ADR-004-object-storage.md)) |
 | File format | Parquet | Columnar, compressed, predicate pushdown. *Avro on the wire, Parquet at rest.* |
 | Table format | DuckLake | Data inlining solves streaming small files; SQL catalog ([ADR-003](../adr/ADR-003-table-format.md)) |
 | Catalog | Postgres | Comes with DuckLake, no extra service |
-| Engine | DuckDB (queries + batch layer); Spark for streaming only | Fast on one node, native DuckLake support |
+| Engine | DuckDB (queries + batch layer); Spark for streaming only | One day of trades is tens of GB, which one server can process; native DuckLake support |
 
 Switch when: one machine can't handle the data → distributed engine; many concurrent users → Trino.
 
@@ -58,9 +58,11 @@ Known gotchas:
 - [x] Kill and restart the Spark job → resumes from checkpoint, no lost trades
 - [x] A separate DuckDB process can query bronze/silver
 - [x] Storage endpoint + credentials come only from env/config (S3 switch = config change, ADR-004)
-- [ ] Optional: Superset → DuckDB/DuckLake connection (skipped)
+- [x] Optional: BI tool → DuckLake connection (skipped here; done in Phase 4 with Metabase)
 
 ## Spike results (2026-10-18)
+
+Timings measured on a development machine were removed on 2026-12-30: they say nothing about production ([why](production-design.md#4-what-each-environment-can-prove)).
 
 Pinned: DuckDB 1.5.6 (DuckLake 1.0), pyspark 4.2.0 on Java 17, Postgres 17.9, Garage v2.4.1. Run with `make stream`, `make produce`, `make lake-verify`, `make compact`.
 
@@ -74,25 +76,24 @@ A replayed Spark batch is a no-op, so each Kafka offset lands exactly once. That
 
 **Small files, 10 min at ~560 trades/s (121 batches, ~2.8k rows per batch):**
 
-| Inlining row limit | Parquet files | Batch write p50 / p95 |
-|---|---|---|
-| 5000 (flush every 60 batches) | 21 | 1.24 s / 2.53 s |
-| 0 (off) | 363 (3 per batch: bronze, silver, ledger) | 0.18 s / 0.22 s |
+| Inlining row limit | Parquet files |
+|---|---|
+| 5000 (flush every 60 batches) | 21 |
+| 0 (off) | 363 (3 per batch: bronze, silver, ledger) |
 
-- Inlining cuts files 17x. Batches still finish inside the 5 s trigger.
-- The cost is a write about 7x slower, because rows go into Postgres instead of one Parquet file. Inferred cause: per-row inserts into the catalog. Not profiled.
-- Batches above the limit (catch-up, bursts) skip inlining and go straight to Parquet. So inlining only helps near the dev rate. At the 1–5k/s production target, a 5 s batch holds 5–25k rows: either raise the limit (and the latency), or accept Parquet per batch plus compaction. This is ADR-003's "what would change my mind" #3 in numbers.
+- Inlining cuts files 17x.
+- The cost is more work for the catalog database: rows go into Postgres instead of one Parquet file.
+- Batches above the limit (catch-up, bursts) skip inlining and go straight to Parquet. So inlining only helps near the dev rate. At the 1–5k/s production target, a 5 s batch holds 5–25k rows: either raise the limit (and the load on the catalog), or accept Parquet per batch plus compaction. This is ADR-003's "what would change my mind" #3 in numbers.
 
 **Production rate, 10 min at ~3,000 trades/s (103 batches, ~14.5k rows per steady-state batch, 2.09M trades):**
 - 102 of 103 batches were over the 5,000-row limit and went straight to Parquet: 103 bronze files averaging 1.0 MB (0.18–2.5 MB), 209 files in total, 110 snapshots.
-- The stream kept up: a commit every 5.0 s (median; p95 5.9 s) after an initial catch-up at the 50k-row cap.
-- Inlining doesn't help at this rate. Raising the limit to ~15k would cost ~24 s per batch at the ~1.6 ms/row measured for inlined writes (inferred, not run).
+- Inlining doesn't help at this rate. Raising the limit would push every trade through the catalog database, the part that is hardest to scale.
 - Projected for a day: ~17k batches → ~35k files of ~1 MB for bronze + silver, against the 128 MB–1 GB target. **A compaction job is required at the production rate.**
 
-**Compaction (`make compact`, `lakehouse/compact.py`).** Merge files below 128 MB (`ducklake_merge_adjacent_files`, `max_file_size`), expire snapshots past the time-travel window, delete the replaced files.
-- On the 3,000/s data: 103 bronze files → 1 file of 105.6 MB in 5.6 s (silver the same). Cleanup took the bucket from 209 objects to 3. `lake-verify` still passed.
+**Compaction (`make compact`, `app/tools/compact_lake.py`).** Merge files below 128 MB (`ducklake_merge_adjacent_files`, `max_file_size`), expire snapshots past the time-travel window, delete the replaced files.
+- On the 3,000/s data: 103 bronze files → 1 file of 105.6 MB (silver the same). Cleanup took the bucket from 209 objects to 3. `lake-verify` still passed.
 - Next to a live stream at ~2,800/s: six merges 15 s apart, all committed; the stream had no errors or replays; `lake-verify` passed.
-- Without `max_file_size`, each merge rewrote the growing big file (105.6 → 122.5 MB, 8–14 s per merge): write amplification. With it, files at 128 MB are left alone and a run against the live stream took 0.4 s.
+- Without `max_file_size`, each merge rewrote the growing big file (105.6 → 122.5 MB): write amplification. With it, files at 128 MB are left alone.
 
 **MERGE finding.** In DuckDB 1.5.6, a `MERGE INTO` that inserts rows writes a new Parquet file every time, even below the inlining limit. An `INSERT … WHERE NOT EXISTS` with the same insert-if-absent meaning stays inlined. Chaos duplicates are identical copies, so silver uses the anti-join insert. Revisit when DuckLake inlines MERGE.
 
@@ -102,7 +103,7 @@ A replayed Spark batch is a no-op, so each Kafka offset lands exactly once. That
 - Gotcha: delete the matching `.N.crc` file too, or Spark refuses to rewrite the marker.
 
 **Operational notes.**
-- Partition days follow the DuckDB session time zone (a 20:00 UTC trade landed in the next day's partition on a Bangkok-time laptop), so `connect()` pins the session to UTC.
+- Partition days follow the DuckDB session time zone (a 20:00 UTC trade landed in the next day's partition on a machine set to Bangkok time), so `connect()` pins the session to UTC.
 - A machine-wide `SPARK_HOME` breaks pyspark ("'JavaPackage' object is not callable"), so `spark_session()` drops it before starting Spark.
 - The Spark JVM outlives a killed Python driver by a few seconds.
 
@@ -118,9 +119,8 @@ All columns `NOT NULL`. DuckLake has no PK/UNIQUE constraints, so uniqueness com
 
 ## Known issues
 - **Credential leak in errors:** a failed DuckDB attach prints the full Postgres DSN, password included, so any log that captures a failed connect leaks it. Fix: keep the password out of `F1_LAKE_CATALOG` (separate secret or `PGPASSWORD`), or redact connect errors.
-- **Unprofiled inlined-write cost:** ~1.6 ms per inlined row is measured end to end but not profiled (assumed per-row inserts into Postgres).
-- **`fx_producer.verify` reads only the first 5,000 messages,** so its partition-spread check is misleading.
-- **Silver anti-join scans all of silver:** `trade_id` is a random UUID, so file statistics can't prune. Planned fix: bound the anti-join to the batch's min–max `event_timestamp` (exact, since a duplicate carries the same `event_timestamp`); compaction should sort by `event_timestamp`. Measure anti-join time vs silver size.
+- **`make verify` reads only the first 5,000 messages,** so its partition-spread check is misleading.
+- **Silver anti-join scans all of silver:** `trade_id` is a random UUID, so file statistics can't prune. Planned fix: bound the anti-join to the batch's min–max `event_timestamp` (exact, since a duplicate carries the same `event_timestamp`); compaction should sort by `event_timestamp`. Needed before production: silver grows by up to 432M trades a day.
 
 ## Exit criteria
 - [x] ADR-003, ADR-004 written
