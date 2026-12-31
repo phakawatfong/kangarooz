@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
+import duckdb
 import pyarrow as pa
 import pytest
 
@@ -103,6 +104,15 @@ def test_lake_config_names_the_missing_variable(monkeypatch):
     monkeypatch.delenv("F1_LAKE_CATALOG", raising=False)
     with pytest.raises(KeyError, match="F1_LAKE_CATALOG"):
         LakeConfig.from_env()
+
+
+def test_connection_errors_do_not_show_the_catalog_password(tmp_path):
+    with pytest.raises(duckdb.Error) as error:  # nothing listens on port 1
+        connect(LakeConfig(catalog="postgres:host=localhost port=1 dbname=lake user=f1 password=hunter2",
+                           data_path=str(tmp_path), inlining_row_limit=0, s3_endpoint=None, s3_region=None,
+                           s3_key_id=None, s3_secret=None, s3_use_ssl=False, s3_url_style="path"))
+    assert "port=1" in str(error.value)  # the address stays: it says what to fix
+    assert "hunter2" not in str(error.value)
 
 
 def test_partitions_are_utc_days(tmp_path):

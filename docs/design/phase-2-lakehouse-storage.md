@@ -118,7 +118,7 @@ A replayed Spark batch is a no-op, so each Kafka offset lands exactly once. That
 All columns `NOT NULL`. DuckLake has no PK/UNIQUE constraints, so uniqueness comes from the write path. Keeping files few: inlining at the dev rate (flush every 60 batches) and `make compact` on a schedule at the production rate.
 
 ## Known issues
-- **Credential leak in errors:** a failed DuckDB attach prints the full Postgres DSN, password included, so any log that captures a failed connect leaks it. Fix: keep the password out of `F1_LAKE_CATALOG` (separate secret or `PGPASSWORD`), or redact connect errors.
+- **Credential leak in errors (fixed 2026-12-31):** a failed DuckDB attach prints the full Postgres DSN, password included, so any log that captures a failed connect leaks it. Later queries leak it too, once the catalog is unreachable, so redacting connect errors would not be enough. `connect()` now moves the password into a DuckDB secret, which errors never repeat.
 - **`make verify` reads only the first 5,000 messages,** so its partition-spread check is misleading.
 - **Silver anti-join scans all of silver:** `trade_id` is a random UUID, so file statistics can't prune. Planned fix: bound the anti-join to the batch's min–max `event_timestamp` (exact, since a duplicate carries the same `event_timestamp`); compaction should sort by `event_timestamp`. Needed before production: silver grows by up to 432M trades a day.
 

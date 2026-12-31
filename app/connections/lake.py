@@ -65,6 +65,11 @@ def connect(lake_config: LakeConfig) -> duckdb.DuckDBPyConnection:
                    "ENDPOINT": lake_config.s3_endpoint, "URL_STYLE": lake_config.s3_url_style}
         settings = ", ".join(f"{k} {_quote(v)}" for k, v in options.items() if v is not None)
         db.execute(f"CREATE SECRET lake_s3 (TYPE s3, {settings}, USE_SSL {str(lake_config.s3_use_ssl).lower()})")
-    db.execute(f"ATTACH {_quote('ducklake:' + lake_config.catalog)} AS lake "
+    # DuckDB repeats the catalog address in every connection error, also long after ATTACH. A secret is never repeated.
+    catalog = lake_config.catalog
+    if password := re.search(r"\s*\bpassword=(\S+)", catalog):
+        db.execute(f"CREATE SECRET (TYPE postgres, PASSWORD {_quote(password[1])})")
+        catalog = catalog.replace(password[0], "")
+    db.execute(f"ATTACH {_quote('ducklake:' + catalog)} AS lake "
                f"(DATA_PATH {_quote(lake_config.data_path)}, DATA_INLINING_ROW_LIMIT {lake_config.inlining_row_limit})")
     return db
