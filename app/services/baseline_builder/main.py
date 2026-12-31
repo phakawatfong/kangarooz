@@ -75,9 +75,7 @@ def main() -> None:
         except (ValueError, duckdb.Error) as problem:
             if not args.every_sec:
                 raise
-            print(f"nothing published, the last version stays in use: {type(problem).__name__}"
-                  + (f": {problem}" if isinstance(problem, ValueError) else ""),  # lake errors can hold the password
-                  flush=True)
+            print(f"nothing published, the last version stays in use: {type(problem).__name__}: {problem}", flush=True)
         if not args.every_sec:
             return
         time.sleep(args.every_sec)

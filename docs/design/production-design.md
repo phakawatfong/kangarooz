@@ -74,7 +74,7 @@ gold and dashboards running. Alerts p95 < 5 s, gold < 60 s old, no lost trades, 
 3. **Gold and silver dedupe limited to what changed:** today's versions don't survive production volume.
 4. **Observability:** lag, progress, data age.
 5. **Single points of failure:** detector, ingest, lake catalog database. Ingest stops when the lake is unreachable, and nothing restarts it.
-6. **Access:** separate read-only credentials for the dashboard; no passwords in error messages (ingest logs the catalog password when the lake is down).
+6. **Access:** separate read-only credentials for the dashboard, whose admins can still see the lake password.
 7. **Data residency per region** (C14).
 
 ## 6. Decisions that leaned on "one laptop"

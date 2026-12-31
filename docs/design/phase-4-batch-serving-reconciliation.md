@@ -180,7 +180,7 @@ Trades kept flowing for 26 minutes, with ingest and the baseline job running nex
 - **The one extra alert is the known exception.** A busy user was over the limit early in the window (70 trades, limit 66). A market-wide surge then raised the limit to 217, above their final 180. A replay would not repeat this alert.
 - **The baseline job recovered by itself.** It published nothing while the lake was down, and a new version on its first run after that.
 - **Ingest did not.** It stopped with an error and had to be started again. It then caught up, and every trade was in bronze exactly once. Production needs a supervisor that restarts it.
-- **Ingest wrote the catalog password to its log** when the connection failed. This is the "no passwords in error messages" [gap](production-design.md#5-gaps-most-important-first), now seen in practice.
+- **Ingest wrote the catalog password to its log** when the connection failed. This is the "no passwords in error messages" [gap](production-design.md#5-gaps-most-important-first), now seen in practice. Fixed afterwards in `connections/lake.py`.
 - **Empty topic:** all 19,913 alerts matched the flat limit of 50, and the log says "none published yet, using the flat limit". Alerts continue, but most are false.
 - **Not shown:** a Kafka outage, which stops alerts by design, and a long lake outage. After 48 h without a new version (locally), the topic is empty and a restarted detector falls back to the flat limit.
 
